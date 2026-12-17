@@ -34,19 +34,14 @@ HEADER = 16                     # Cleartext over-the-air header length in bytes.
 PORT_RANGE_TEST = 66            # PortNum.RANGE_TEST_APP.
 MAX_RECORDS = 10_000            # Bound memory on a long survey.
 
-# Meshtastic modem presets: key -> (label, spreading factor, bandwidth kHz, coding denominator).
-# All presets use an explicit header with CRC. Coding rate is 4/5 except the
-# narrow-band Long presets, which use 4/8. Nodes only hear each other on a
-# matching preset and frequency.
+# Named modem preset: key -> (label, spreading factor, bandwidth kHz, coding denominator).
+# Long Fast is the stock public-mesh default and the one preset most meshes run
+# unmodified. Any other configuration — a different stock preset, or a "preset off"
+# custom radio like YYC Mesh — is handled by the Custom option in the launcher,
+# so the other named presets are intentionally omitted. Nodes only hear each other
+# on a matching preset and frequency.
 PRESETS = {
     "long_fast": ("Long Fast", 11, 250, 5),
-    "long_moderate": ("Long Moderate", 11, 125, 8),
-    "long_slow": ("Long Slow", 12, 125, 8),
-    "medium_fast": ("Medium Fast", 9, 250, 5),
-    "medium_slow": ("Medium Slow", 10, 250, 5),
-    "short_fast": ("Short Fast", 7, 250, 5),
-    "short_slow": ("Short Slow", 8, 250, 5),
-    "short_turbo": ("Short Turbo", 7, 500, 5),
 }
 
 # Default primary (LongFast) frequency per region, as a starting point only.

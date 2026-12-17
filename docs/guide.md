@@ -122,13 +122,12 @@ transmits.
 
 1. Attach the **Cap LoRa-1262** with its antenna. Select **Range Test** below
    **Meshmapping** on the main menu.
-2. Match the sender's radio. Set **Preset** to the sender's modem preset
-   (default **Long Fast**), and set **Frequency** to the exact channel frequency
-   shown in the Meshtastic app under **Radio Configuration → LoRa**. A receiver
-   on the wrong preset or frequency hears nothing. If the mesh runs with the
-   preset turned off (a custom radio), choose **Custom (SF/BW/CR)** and enter the
-   sender's spreading factor, bandwidth, and coding rate. For example, YYC Mesh
-   uses SF11, 500 kHz, CR 4/8 at 902.6875 MHz.
+2. Match the sender's radio. Set **Preset** to **Long Fast** if the sender runs
+   the stock public preset; otherwise choose **Custom (SF/BW/CR)** and enter the
+   sender's spreading factor, bandwidth, and coding rate. Set **Frequency** to the
+   exact channel frequency shown in the Meshtastic app under **Radio Configuration
+   → LoRa**. A receiver on the wrong preset or frequency hears nothing. For
+   example, YYC Mesh runs a custom radio: SF11, 500 kHz, CR 4/8 at 902.6875 MHz.
 3. To read sequence numbers, set **Channel** and **Channel key** to the channel
    the sender transmits on. The defaults (`LongFast` and `AQ==`) decode the
    public default channel. For a private channel, enter its name and paste its
