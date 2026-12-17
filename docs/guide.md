@@ -4,7 +4,7 @@
 
 [Auto WiFi Attack](#auto-wifi-attack) · [Manual WiFi Attack](#manual-wifi-attack) · [Saved captures](#saved-captures) ·
 [Upload queue](#upload-queue) · [Diagnostics](#diagnostics) ·
-[Sub-Ghz](#sub-ghz-monitor) · [Wardriving](#wardriving) · [Meshmapping](#meshmapping) · [Settings](#settings-and-dashboard) ·
+[Sub-Ghz](#sub-ghz-monitor) · [Wardriving](#wardriving) · [Meshmapping](#meshmapping) · [Range Test](#range-test) · [Settings](#settings-and-dashboard) ·
 [OnlineHashCrack](#onlinehashcrack) · [Private Zones](#private-zones) · [Survey uploads](#survey-uploads)
 
 Use **F/X** or the arrow keys to move, **Enter** to select, and **Esc** to go
@@ -112,6 +112,37 @@ received advertisement without coordinates, the receiver's GPS fix marks
 the reception location. Forwarded advertisements without node coordinates
 stay in the local survey. Private Zones pause listening and are checked
 again before upload.
+
+## Range Test
+
+Passive Meshtastic coverage and range testing. A fixed Meshtastic node running
+the Range Test module sends sequential `seq N` packets; carry the Zero away from
+it and watch where reception degrades. The receiver only listens and never
+transmits.
+
+1. Attach the **Cap LoRa-1262** with its antenna. Select **Range Test** below
+   **Meshmapping** on the main menu.
+2. Match the sender's radio. Set **Preset** to the sender's modem preset
+   (default **Long Fast**), and set **Frequency** to the exact channel frequency
+   shown in the Meshtastic app under **Radio Configuration → LoRa**. A receiver
+   on the wrong preset or frequency hears nothing.
+3. To read sequence numbers, set **Channel** and **Channel key** to the channel
+   the sender transmits on. The defaults (`LongFast` and `AQ==`) decode the
+   public default channel. For a private channel, enter its name and paste its
+   base64 key from the Meshtastic app. The over-the-air header is never
+   encrypted, so the sending node and signal are logged even without the key —
+   only the sequence number needs it.
+4. Select **Start**. The dashboard counts received packets, unique senders, and
+   range-test packets, and shows the current GPS position. Press **Esc** to stop.
+
+Every received packet is saved with its time, sending node, RSSI, SNR, hop
+counts, decoded payload, and the GPS position where it arrived, under
+`~/.local/share/zerogotchi/rangetest/` as a JSON survey and a matching
+`.csv` for mapping tools. The stop screen summarises, per sender, how many
+packets arrived, the delivery rate and packets lost (from gaps in the sequence),
+and the best and average SNR. Reopen a survey under **Range Test → Saved
+surveys**. Private Zones pause logging, so observations inside a zone are never
+recorded.
 
 ## Sub-Ghz Monitor
 
@@ -446,6 +477,8 @@ Brightness is restored when the app exits.
 | Lifetime results and Wardriving address index | `~/.local/share/zerogotchi/results.sqlite3` |
 | Captures and hashes | `~/.local/share/zerogotchi/captures/` |
 | WiGLE surveys | `~/.local/share/zerogotchi/wigle/` |
+| Mesh surveys | `~/.local/share/zerogotchi/mesh/` |
+| Range-test surveys (JSON and CSV) | `~/.local/share/zerogotchi/rangetest/` |
 | Latest Auto session log | `~/.local/share/zerogotchi/auto-session.log` |
 | Settings and owner-only credentials | `~/.config/zerogotchi/` |
 

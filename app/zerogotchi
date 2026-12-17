@@ -29,6 +29,7 @@ import subghz_library
 import upload_queue
 import lifetime
 import meshmapping
+import rangetest
 import survey_privacy
 import updater
 import wdgwars
@@ -218,6 +219,12 @@ class Display:
             self.draw_survey_gps(draw, status.phase, location, satellites)
             if status.phase != "Private":
                 draw.text((124, 121), f"{status.located} GPS-tagged nodes", font=self.small, fill=MUTED)
+        elif isinstance(status, rangetest.Status):
+            draw.text((124, 32), status.profile or "Range Test", font=self.small, fill=MUTED)
+            draw.text((124, 49), f"{status.packets} packets", font=self.body, fill=WHITE)
+            self.draw_survey_gps(draw, status.phase, location, satellites)
+            if status.phase != "Private":
+                draw.text((124, 121), f"{status.range_packets} range-test", font=self.small, fill=MUTED)
         elif isinstance(status, wifi.AttackStatus):
             self.draw_attack_stats(draw, status)
         else:
@@ -439,7 +446,8 @@ class App:
     def home(self):
         self.screen("Zerogotchi", items=(
             (AUTO_ATTACK_TITLE, self.auto), ("Wardriving", self.wardriving),
-            ("Meshmapping", self.meshmapping), ("Sub-Ghz", self.subghz),
+            ("Meshmapping", self.meshmapping), ("Range Test", self.rangetest),
+            ("Sub-Ghz", self.subghz),
             (MANUAL_ATTACK_TITLE, self.disclaimer),
             ("Results", self.results), ("Upload queue", self.uploads),
             ("Diagnostics", self.diagnostics), ("About", self.about),
@@ -826,6 +834,131 @@ class App:
                     (("Upload", lambda: self.provider_request(
                         "WDG Wars", lambda: upload_queue.submit_mesh(survey), back)),
                      ("Cancel", back)), back)
+
+    def rt_preset_key(self):
+        preset = wifi.read_setting("rt-preset")
+        return preset if preset in rangetest.PRESETS else rangetest.DEFAULT_PRESET
+
+    def rt_frequency(self):
+        try:
+            value = float(wifi.read_setting("rt-frequency"))
+            if 100 <= value <= 1000:
+                return value
+        except ValueError:
+            pass
+        return rangetest.REGION_DEFAULTS[rangetest.DEFAULT_REGION][1]
+
+    def rt_channel(self):
+        return wifi.read_setting("rt-channel") or rangetest.DEFAULT_CHANNEL
+
+    def rt_psk(self):
+        return wifi.read_setting("rt-psk") or rangetest.DEFAULT_PSK
+
+    def rangetest(self):
+        label = rangetest.PRESETS[self.rt_preset_key()][0]
+        self.screen("Range Test", "Log a Meshtastic sender's packets with GPS, SNR, and loss.",
+                    (("Start", self.start_rangetest),
+                     ("Saved surveys", self.saved_rangetest_surveys),
+                     (f"Preset: {label}", self.rt_preset),
+                     (f"Frequency: {self.rt_frequency():g} MHz", self.rt_set_frequency),
+                     (f"Channel: {self.rt_channel()}", self.rt_set_channel),
+                     ("Channel key", self.rt_set_key)),
+                    back=self.home)
+
+    def rt_preset(self):
+        def save(key):
+            wifi.save_setting("rt-preset", key)
+            self.rangetest()
+
+        self.screen("Modem preset", "Match the sender's Meshtastic modem preset.",
+                    tuple((label, lambda key=key: save(key))
+                          for key, (label, *_) in rangetest.PRESETS.items()), self.rangetest)
+
+    def rt_set_frequency(self):
+        def save(value):
+            number = float(value)
+            if not 100 <= number <= 1000:
+                self.rt_set_frequency()
+                self.update_editor("Use 100 to 1000 MHz.")
+                return
+            wifi.save_setting("rt-frequency", f"{number:g}")
+            self.rangetest()
+
+        self.edit("Range Test frequency",
+                  "Channel frequency in MHz (Meshtastic app → Radio Configuration).",
+                  re.compile(r"[0-9]+(?:\.[0-9]+)?"), 12, save, self.rangetest,
+                  initial=f"{self.rt_frequency():g}")
+
+    def rt_set_channel(self):
+        def save(value):
+            wifi.save_setting("rt-channel", value)
+            self.rangetest()
+
+        self.edit("Channel name",
+                  "Channel name from the Meshtastic app (LongFast for the default channel).",
+                  re.compile(r"[\x20-\x7e]{1,11}"), 11, save, self.rangetest,
+                  initial=self.rt_channel())
+
+    def rt_set_key(self):
+        def save(value):
+            try:
+                rangetest.expand_key(value)
+            except ValueError:
+                self.rt_set_key()
+                self.update_editor("Use a base64 key (AQ== is the default).")
+                return
+            wifi.save_setting("rt-psk", value)
+            self.rangetest()
+
+        self.edit("Channel key", "Base64 PSK from the Meshtastic app (AQ== is the public default).",
+                  re.compile(r"[A-Za-z0-9+/=]{1,48}"), 48, save, self.rangetest,
+                  initial=self.rt_psk(), tail=True)
+
+    def start_rangetest(self):
+        preset, frequency = self.rt_preset_key(), self.rt_frequency()
+        channel, psk = self.rt_channel(), self.rt_psk()
+        monitor = gnss.GnssMonitor(wifi.HELPER, "", enable_power=gnss.source_key() == "grove")
+        self.gnss = monitor
+        self.wardrive_location = None
+        self.work("Range Test", "",
+                  lambda: rangetest.run(preset, frequency, channel, psk,
+                                        lambda: monitor.position(time.monotonic()),
+                                        self.cancel, self.report_capture),
+                  self.rangetest_done, self.rangetest, cancellable=True)
+        self.auto_status = rangetest.Status("Starting")
+
+    def rangetest_done(self, survey, back=None):
+        stats = survey.status
+        summary = rangetest.summarize(survey.records)
+        if summary:
+            top = summary[0]
+            detail = f"Strongest: {top['sender']} · {top['packets']} packets"
+            if "delivery" in top:
+                detail += f"\n{int(top['delivery'] * 100)}% received · {top['lost']} lost"
+            if "snr_avg" in top:
+                detail += f"\nSNR avg {top['snr_avg']} dB (best {top['snr_best']:g})"
+        else:
+            detail = "No Meshtastic packets heard on this channel."
+        message = (f"{stats.packets} packets · {stats.senders} senders · "
+                   f"{stats.range_packets} range-test.\n{detail}")
+        options = (("Back to saved surveys", back) if back else ("Exit to main menu", self.home),)
+        self.screen("Saved range-test survey" if back else "Range Test stopped", message, options,
+                    back=back or self.home)
+
+    def saved_rangetest_surveys(self):
+        paths = rangetest.saved_surveys()
+
+        def open_survey(path):
+            try:
+                survey = rangetest.load_survey(path)
+                self.rangetest_done(survey, back=self.saved_rangetest_surveys)
+            except (wifi.WifiError, TypeError, ValueError) as error:
+                message = str(error) if isinstance(error, wifi.WifiError) else "The survey contains invalid data."
+                self.screen("Range Test", message, back=self.saved_rangetest_surveys)
+
+        self.screen("Saved range-test surveys", "" if paths else "No range-test surveys yet.",
+                    tuple((path.stem[10:25], lambda path=path: open_survey(path)) for path in paths),
+                    back=self.rangetest)
 
     def auto_log(self):
         try:
@@ -1430,6 +1563,8 @@ class App:
                     self.screen("Stopping Monitor", "Putting the CC1101 to sleep…", footer="Please wait")
                 elif isinstance(self.auto_status, meshmapping.Status):
                     self.screen("Stopping Meshmapping", "Saving mesh observations…", footer="Please wait")
+                elif isinstance(self.auto_status, rangetest.Status):
+                    self.screen("Stopping Range Test", "Saving received packets…", footer="Please wait")
                 elif isinstance(self.auto_status, wifi.AutoStatus):
                     self.screen("Stopping Auto", "Finishing the current operation…", footer="Please wait")
                 else:
@@ -1519,7 +1654,7 @@ class App:
                         self.screen("Zerogotchi", "Could not read or save app data.", back=self.failed)
                 if self.future and not self.cancel.is_set():
                     update = self.capture_update
-                    if isinstance(update, (wifi.AutoStatus, wifi.AttackStatus, wigle.WardriveStatus, meshmapping.Status, subghz.Status, subghz_library.Progress)) and update != self.auto_status:
+                    if isinstance(update, (wifi.AutoStatus, wifi.AttackStatus, wigle.WardriveStatus, meshmapping.Status, rangetest.Status, subghz.Status, subghz_library.Progress)) and update != self.auto_status:
                         self.auto_status, self.dirty = update, True
                     elif isinstance(update, str) and update != self.message:
                         self.message, self.dirty = update, True
@@ -1545,7 +1680,7 @@ class App:
                 else:
                     listening_since = None
                 if self.auto_status:
-                    if isinstance(self.auto_status, (wigle.WardriveStatus, meshmapping.Status)):
+                    if isinstance(self.auto_status, (wigle.WardriveStatus, meshmapping.Status, rangetest.Status)):
                         sat_count = self.gnss.satellites(now) if self.gnss else None
                         if sat_count != satellites:
                             satellites, self.dirty = sat_count, True

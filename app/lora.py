@@ -82,8 +82,10 @@ class Receiver:
         length, offset = self.read(0x13, 2)
         if not length:
             return None
-        signal, _, _ = self.read(0x14, 3)
-        return self.read(0x1E, length, offset), -signal / 2
+        rssi, snr, _ = self.read(0x14, 3)
+        # SnrPkt is a signed eighth-of-a-dB value; RssiPkt is -dBm in half steps.
+        snr = int.from_bytes(bytes([snr]), "big", signed=True) / 4
+        return self.read(0x1E, length, offset), -rssi / 2, snr
 
 
 @contextmanager

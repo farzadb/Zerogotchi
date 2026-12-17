@@ -10,6 +10,16 @@ version heading when publishing a release.
 
 ## Unreleased
 
+- Add receive-only **Range Test** for the Cap LoRa-1262: a passive Meshtastic
+  coverage and range-testing mode alongside Meshmapping. Matches any modem
+  preset, frequency, and channel (public default or a private base64 key),
+  logs each received packet with RSSI, SNR, hop counts, and GPS position, and
+  decodes Range Test `seq` numbers to report per-sender delivery rate and loss.
+  Saves GPS-tagged JSON and CSV surveys under `rangetest/` and reports a summary
+  on stop. Also surfaces packet SNR from the LoRa cap, previously discarded.
+  Offline decoder tests only; on-device reception against a live Meshtastic
+  sender is still to be verified.
+
 ## [0.4.28](https://github.com/unagisan69/Zerogotchi/releases/tag/v0.4.28)
 
 - Correct the Pingequa CC1101 + NRF24 profile to GPIO14 chip select and document its matching kernel SPI overlay separately from Kasiin v2. Both the app profile and boot configuration must match; reboot after changing the overlay. Fixes issue #4, with successful Monitor detection reported on the reporter's DIY hardware. Offline regression checks only locally; the device was unavailable.

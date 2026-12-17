@@ -144,7 +144,7 @@ def run(region, position, cancel, report):
                 report(status("Listening"))
             packet = radio.packet()
             if packet:
-                payload, rssi = packet
+                payload, rssi, _ = packet
                 node = meshcore_node(payload)
                 if node:
                     nodes.add(node.id)
