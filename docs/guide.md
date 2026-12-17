@@ -120,8 +120,8 @@ the Range Test module sends sequential `seq N` packets; carry the Zero away from
 it and watch where reception degrades. The receiver only listens and never
 transmits.
 
-1. Attach the **Cap LoRa-1262** with its antenna. Select **Range Test** below
-   **Meshmapping** on the main menu.
+1. Attach the **Cap LoRa-1262** with its antenna. Select **Meshtastic Range Test**
+   below **Meshmapping** on the main menu.
 2. Match the sender's radio. Set **Preset** to **Long Fast** if the sender runs
    the stock public preset; otherwise choose **Custom (SF/BW/CR)** and enter the
    sender's spreading factor, bandwidth, and coding rate. Set **Frequency** to the

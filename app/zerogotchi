@@ -446,7 +446,7 @@ class App:
     def home(self):
         self.screen("Zerogotchi", items=(
             (AUTO_ATTACK_TITLE, self.auto), ("Wardriving", self.wardriving),
-            ("Meshmapping", self.meshmapping), ("Range Test", self.rangetest),
+            ("Meshmapping", self.meshmapping), ("Meshtastic Range Test", self.rangetest),
             ("Sub-Ghz", self.subghz),
             (MANUAL_ATTACK_TITLE, self.disclaimer),
             ("Results", self.results), ("Upload queue", self.uploads),
