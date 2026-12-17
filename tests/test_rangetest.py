@@ -144,9 +144,20 @@ class Metrics(unittest.TestCase):
 class Presets(unittest.TestCase):
     def test_presets_are_radio_valid(self):
         for key, (label, sf, bw, coding) in rangetest.PRESETS.items():
-            self.assertIn(bw, (62.5, 125, 250, 500), key)
-            self.assertTrue(7 <= sf <= 12, key)
-            self.assertTrue(5 <= coding <= 8, key)
+            self.assertIn(bw, rangetest.BANDWIDTHS, key)
+            self.assertIn(sf, rangetest.SPREADINGS, key)
+            self.assertIn(coding, rangetest.CODINGS, key)
+
+    def test_custom_ranges_cover_yyc_longmodturbo(self):
+        # YYC Mesh runs preset-off SF11 / BW500 / CR4/8; custom must allow it.
+        self.assertIn(11, rangetest.SPREADINGS)
+        self.assertIn(500, rangetest.BANDWIDTHS)
+        self.assertIn(8, rangetest.CODINGS)
+
+    def test_custom_defaults_are_valid(self):
+        self.assertIn(rangetest.DEFAULT_CUSTOM_SF, rangetest.SPREADINGS)
+        self.assertIn(rangetest.DEFAULT_CUSTOM_BW, rangetest.BANDWIDTHS)
+        self.assertIn(rangetest.DEFAULT_CUSTOM_CR, rangetest.CODINGS)
 
 
 if __name__ == "__main__":

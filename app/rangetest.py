@@ -57,10 +57,20 @@ REGION_DEFAULTS = {
     "eu": ("EU (869 MHz)", 869.525),
 }
 
+# Valid custom radio values, for meshes that run a non-standard ("preset off")
+# configuration — e.g. YYC Mesh's SF11 / BW500 / CR4/8. The range-test receiver
+# must match the sender exactly, so these cover the full Meshtastic range.
+SPREADINGS = (7, 8, 9, 10, 11, 12)
+BANDWIDTHS = (62.5, 125, 250, 500)
+CODINGS = (5, 6, 7, 8)          # coding denominator: 4/5 .. 4/8
+
 DEFAULT_PRESET = "long_fast"
 DEFAULT_REGION = "us"
 DEFAULT_CHANNEL = "LongFast"
 DEFAULT_PSK = "AQ=="            # One-byte 0x01: the public default channel key.
+DEFAULT_CUSTOM_SF = 11
+DEFAULT_CUSTOM_BW = 250.0
+DEFAULT_CUSTOM_CR = 5
 
 # The published Meshtastic default channel key. A one-byte PSK of value N selects
 # this key with its last byte advanced by N-1 (so 0x01 is this key unchanged).
@@ -329,10 +339,9 @@ def load_survey(path):
                          range_packets=ranged), tuple(records))
 
 
-def run(preset, frequency, channel, psk, position, cancel, report):
+def run(label, spreading, bandwidth, coding, frequency, channel, psk, position, cancel, report):
     import lora
 
-    label, spreading, bandwidth, coding = PRESETS[preset]
     profile = lora.Profile(frequency, bandwidth, spreading, coding, MESHTASTIC_SYNC, PREAMBLE)
     try:
         key = expand_key(psk)
@@ -347,7 +356,7 @@ def run(preset, frequency, channel, psk, position, cancel, report):
     listening = False
 
     def status(phase):
-        return Status(phase, f"{label} · {frequency:g} MHz",
+        return Status(phase, f"{label} · {frequency:.7g} MHz",
                       len(records) + dropped, len(senders), range_packets)
 
     with lora.open_receiver() as radio:
