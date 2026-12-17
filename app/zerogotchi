@@ -835,10 +835,6 @@ class App:
                         "WDG Wars", lambda: upload_queue.submit_mesh(survey), back)),
                      ("Cancel", back)), back)
 
-    def rt_preset_key(self):
-        preset = wifi.read_setting("rt-preset")
-        return preset if preset in rangetest.PRESETS or preset == "custom" else rangetest.DEFAULT_PRESET
-
     def rt_custom(self):
         def pick(name, choices, default, cast):
             try:
@@ -851,14 +847,6 @@ class App:
                 pick("rt-bw", rangetest.BANDWIDTHS, rangetest.DEFAULT_CUSTOM_BW, float),
                 pick("rt-cr", rangetest.CODINGS, rangetest.DEFAULT_CUSTOM_CR, int))
 
-    def rt_radio(self):
-        preset = self.rt_preset_key()
-        if preset == "custom":
-            spreading, bandwidth, coding = self.rt_custom()
-            return "Custom", spreading, bandwidth, coding
-        label, spreading, bandwidth, coding = rangetest.PRESETS[preset]
-        return label, spreading, bandwidth, coding
-
     def rt_frequency(self):
         try:
             value = float(wifi.read_setting("rt-frequency"))
@@ -866,7 +854,7 @@ class App:
                 return value
         except ValueError:
             pass
-        return rangetest.REGION_DEFAULTS[rangetest.DEFAULT_REGION][1]
+        return rangetest.DEFAULT_FREQUENCY
 
     def rt_channel(self):
         return wifi.read_setting("rt-channel") or rangetest.DEFAULT_CHANNEL
@@ -875,51 +863,36 @@ class App:
         return wifi.read_setting("rt-psk") or rangetest.DEFAULT_PSK
 
     def rangetest(self):
-        label, spreading, bandwidth, coding = self.rt_radio()
-        shown = (f"Custom SF{spreading} BW{bandwidth:g} CR4/{coding}"
-                 if self.rt_preset_key() == "custom" else label)
-        self.screen("Range Test", "Log a Meshtastic sender's packets with GPS, SNR, and loss.",
+        spreading, bandwidth, coding = self.rt_custom()
+        key_label = "Channel key (set)" if wifi.read_setting("rt-psk") else "Channel key (default)"
+        self.screen("Meshtastic Range Test", "Log a Meshtastic sender's packets with GPS, SNR, and loss.",
                     (("Start", self.start_rangetest),
                      ("Saved surveys", self.saved_rangetest_surveys),
-                     (f"Preset: {shown}", self.rt_preset),
+                     (f"Spreading factor: {spreading}", self.rt_set_sf),
+                     (f"Bandwidth: {bandwidth:g} kHz", self.rt_set_bw),
+                     (f"Coding rate: 4/{coding}", self.rt_set_cr),
                      (f"Frequency: {self.rt_frequency():.7g} MHz", self.rt_set_frequency),
                      (f"Channel: {self.rt_channel()}", self.rt_set_channel),
-                     ("Channel key", self.rt_set_key)),
+                     (key_label, self.rt_set_key)),
                     back=self.home)
 
-    def rt_preset(self):
-        def save(key):
-            wifi.save_setting("rt-preset", key)
-            (self.rt_custom_menu if key == "custom" else self.rangetest)()
+    def rt_pick(self, title, name, choices, label):
+        def save(value):
+            wifi.save_setting(name, value if isinstance(value, str) else f"{value:g}")
+            self.rangetest()
 
-        items = tuple((label, lambda key=key: save(key))
-                      for key, (label, *_) in rangetest.PRESETS.items())
-        items += (("Custom (SF/BW/CR)", lambda: save("custom")),)
-        self.screen("Modem preset", "Match the sender's preset, or set custom radio values.",
-                    items, self.rangetest)
+        self.screen(title, "Match the sender exactly.",
+                    tuple((label(value), lambda value=value: save(value)) for value in choices),
+                    self.rangetest)
 
-    def rt_custom_menu(self):
-        spreading, bandwidth, coding = self.rt_custom()
+    def rt_set_sf(self):
+        self.rt_pick("Spreading factor", "rt-sf", rangetest.SPREADINGS, lambda v: f"SF{v}")
 
-        def pick(title, name, choices, label, cast):
-            def save(value):
-                wifi.save_setting(name, value if isinstance(value, str) else f"{value:g}")
-                self.rt_custom_menu()
-            self.screen(title, "Match the sender exactly.",
-                        tuple((label(value), lambda value=value: save(value)) for value in choices),
-                        self.rt_custom_menu)
+    def rt_set_bw(self):
+        self.rt_pick("Bandwidth", "rt-bw", rangetest.BANDWIDTHS, lambda v: f"{v:g} kHz")
 
-        self.screen("Custom radio", "Set the sender's exact LoRa parameters (preset off).",
-                    ((f"Spreading factor: {spreading}",
-                      lambda: pick("Spreading factor", "rt-sf", rangetest.SPREADINGS,
-                                   lambda v: f"SF{v}", int)),
-                     (f"Bandwidth: {bandwidth:g} kHz",
-                      lambda: pick("Bandwidth", "rt-bw", rangetest.BANDWIDTHS,
-                                   lambda v: f"{v:g} kHz", float)),
-                     (f"Coding rate: 4/{coding}",
-                      lambda: pick("Coding rate", "rt-cr", rangetest.CODINGS,
-                                   lambda v: f"4/{v}", int))),
-                    back=self.rangetest)
+    def rt_set_cr(self):
+        self.rt_pick("Coding rate", "rt-cr", rangetest.CODINGS, lambda v: f"4/{v}")
 
     def rt_set_frequency(self):
         def save(value):
@@ -962,9 +935,10 @@ class App:
                   initial=self.rt_psk(), tail=True)
 
     def start_rangetest(self):
-        label, spreading, bandwidth, coding = self.rt_radio()
+        spreading, bandwidth, coding = self.rt_custom()
         frequency = self.rt_frequency()
         channel, psk = self.rt_channel(), self.rt_psk()
+        label = f"SF{spreading} BW{bandwidth:g}"
         monitor = gnss.GnssMonitor(wifi.HELPER, "", enable_power=gnss.source_key() == "grove")
         self.gnss = monitor
         self.wardrive_location = None

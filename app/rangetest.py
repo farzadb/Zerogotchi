@@ -34,33 +34,16 @@ HEADER = 16                     # Cleartext over-the-air header length in bytes.
 PORT_RANGE_TEST = 66            # PortNum.RANGE_TEST_APP.
 MAX_RECORDS = 10_000            # Bound memory on a long survey.
 
-# Named modem preset: key -> (label, spreading factor, bandwidth kHz, coding denominator).
-# Long Fast is the stock public-mesh default and the one preset most meshes run
-# unmodified. Any other configuration — a different stock preset, or a "preset off"
-# custom radio like YYC Mesh — is handled by the Custom option in the launcher,
-# so the other named presets are intentionally omitted. Nodes only hear each other
-# on a matching preset and frequency.
-PRESETS = {
-    "long_fast": ("Long Fast", 11, 250, 5),
-}
-
-# Default primary (LongFast) frequency per region, as a starting point only.
-# The receiver must match the sender's exact frequency, shown in the Meshtastic
-# app under Radio Configuration; users override it in Settings.
-REGION_DEFAULTS = {
-    "us": ("US (902-928 MHz)", 906.875),
-    "eu": ("EU (869 MHz)", 869.525),
-}
-
-# Valid custom radio values, for meshes that run a non-standard ("preset off")
-# configuration — e.g. YYC Mesh's SF11 / BW500 / CR4/8. The range-test receiver
-# must match the sender exactly, so these cover the full Meshtastic range.
+# This is a custom-radio receiver: the user sets spreading factor, bandwidth,
+# coding rate and frequency directly to match the sender exactly (Meshtastic
+# "preset off" — e.g. YYC Mesh's SF11 / BW500 / CR4/8 at 902.6875 MHz). Nodes
+# only hear each other on matching radio values and frequency. Valid ranges,
+# used to validate the stored settings:
 SPREADINGS = (7, 8, 9, 10, 11, 12)
 BANDWIDTHS = (62.5, 125, 250, 500)
 CODINGS = (5, 6, 7, 8)          # coding denominator: 4/5 .. 4/8
 
-DEFAULT_PRESET = "long_fast"
-DEFAULT_REGION = "us"
+DEFAULT_FREQUENCY = 906.875     # US LongFast slot, as a starting point only.
 DEFAULT_CHANNEL = "LongFast"
 DEFAULT_PSK = "AQ=="            # One-byte 0x01: the public default channel key.
 DEFAULT_CUSTOM_SF = 11
