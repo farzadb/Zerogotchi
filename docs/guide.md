@@ -134,8 +134,12 @@ transmits.
    base64 key from the Meshtastic app. The over-the-air header is never
    encrypted, so the sending node and signal are logged even without the key —
    only the sequence number needs it.
-4. Select **Start**. The dashboard counts received packets, unique senders, and
-   range-test packets, and shows the current GPS position. Press **Esc** to stop.
+4. Select **Start**. With a Cap/HAT GPS (the default source) you are asked for
+   your Cardputer login password once, to power the GPS rail — the same prompt
+   Wardriving uses; a Grove GPS needs no password. The dashboard then counts
+   received packets, unique senders, and range-test packets, and shows the
+   current GPS position. Give the receiver a clear view of the sky and a minute
+   to get a fix. Press **Esc** to stop.
 
 Every received packet is saved with its time, sending node, RSSI, SNR, hop
 counts, decoded payload, and the GPS position where it arrived, under

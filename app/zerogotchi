@@ -939,15 +939,26 @@ class App:
         frequency = self.rt_frequency()
         channel, psk = self.rt_channel(), self.rt_psk()
         label = f"SF{spreading} BW{bandwidth:g}"
-        monitor = gnss.GnssMonitor(wifi.HELPER, "", enable_power=gnss.source_key() == "grove")
-        self.gnss = monitor
-        self.wardrive_location = None
-        self.work("Range Test", "",
-                  lambda: rangetest.run(label, spreading, bandwidth, coding, frequency, channel, psk,
-                                        lambda: monitor.position(time.monotonic()),
-                                        self.cancel, self.report_capture),
-                  self.rangetest_done, self.rangetest, cancellable=True)
-        self.auto_status = rangetest.Status("Starting")
+
+        def authenticate(password):
+            monitor = gnss.GnssMonitor(wifi.HELPER, password)
+            self.gnss = monitor
+            self.wardrive_location = None
+            self.work("Range Test", "",
+                      lambda: rangetest.run(label, spreading, bandwidth, coding, frequency, channel, psk,
+                                            lambda: monitor.position(time.monotonic()),
+                                            self.cancel, self.report_capture),
+                      self.rangetest_done, self.rangetest, cancellable=True)
+            self.auto_status = rangetest.Status("Starting")
+
+        # GPS tagging is the point of a range test, so power the receiver like
+        # Wardriving does: the Grove rail needs no sudo, but the Cap/HAT rail
+        # (ext_5v_out) does, so prompt for the login password to bring it up.
+        if gnss.source_key() == "grove":
+            authenticate("")
+            return
+        self.edit("Cardputer user password", "Enter your Cardputer login password to power GPS.",
+                  re.compile(r"[ -~]{1,256}"), 256, authenticate, self.rangetest, masked=True)
 
     def rangetest_done(self, survey, back=None):
         stats = survey.status
