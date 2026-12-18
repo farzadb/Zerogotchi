@@ -32,6 +32,7 @@ MESHTASTIC_SYNC = 0x2B          # Public Meshtastic LoRa sync word.
 PREAMBLE = 16                   # Meshtastic uses a 16-symbol preamble.
 HEADER = 16                     # Cleartext over-the-air header length in bytes.
 PORT_RANGE_TEST = 66            # PortNum.RANGE_TEST_APP.
+PORT_NODEINFO = 4               # PortNum.NODEINFO_APP (carries the node's name).
 MAX_RECORDS = 10_000            # Bound memory on a long survey.
 
 # This is a custom-radio receiver: the user sets spreading factor, bandwidth,
@@ -67,6 +68,9 @@ class Packet:
     portnum: int | None = None
     text: str = ""
     seq: int | None = None
+    long_name: str = ""
+    short_name: str = ""
+    user_id: str = ""
 
     @property
     def sender(self):
@@ -183,6 +187,40 @@ def parse_seq(payload):
         return None
 
 
+def parse_user(payload):
+    """Parse a Meshtastic NodeInfo ``User`` protobuf.
+
+    Returns (id, long_name, short_name); any field absent from the message comes
+    back empty. Raises ValueError on malformed bytes, exactly as parse_data does,
+    so a bad decrypt is rejected rather than yielding a garbage name.
+    """
+    user_id = long_name = short_name = ""
+    pos = 0
+    while pos < len(payload):
+        tag, pos = read_varint(payload, pos)
+        field, wire = tag >> 3, tag & 0x07
+        if wire == 2:
+            length, pos = read_varint(payload, pos)
+            if length < 0 or pos + length > len(payload):
+                raise ValueError("truncated user field")
+            chunk, pos = payload[pos:pos + length], pos + length
+            if field == 1:
+                user_id = chunk.decode("utf-8", "replace")
+            elif field == 2:
+                long_name = chunk.decode("utf-8", "replace")
+            elif field == 3:
+                short_name = chunk.decode("utf-8", "replace")
+        elif wire == 0:
+            _, pos = read_varint(payload, pos)
+        elif wire == 5:
+            pos += 4
+        elif wire == 1:
+            pos += 8
+        else:
+            raise ValueError("unsupported wire type")
+    return user_id, long_name, short_name
+
+
 def decode(frame, key, want_hash=None):
     """Decode one received frame into a Packet, or None if it is not Meshtastic.
 
@@ -208,8 +246,14 @@ def decode(frame, key, want_hash=None):
         return packet
     text = "".join(char for char in payload.decode("utf-8", "replace") if char.isprintable())
     seq = parse_seq(payload) if portnum == PORT_RANGE_TEST else None
+    long_name = short_name = user_id = ""
+    if portnum == PORT_NODEINFO:
+        try:
+            user_id, long_name, short_name = parse_user(payload)
+        except ValueError:
+            pass
     return Packet(node_num, packet_id, channel_hash_byte, flags & 0x07,
-                  (flags >> 5) & 0x07, portnum, text, seq)
+                  (flags >> 5) & 0x07, portnum, text, seq, long_name, short_name, user_id)
 
 
 def summarize(records):

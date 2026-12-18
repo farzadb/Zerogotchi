@@ -156,14 +156,18 @@ Where Range Test measures one link, Mesh Coverage measures the whole mesh: how
 many nodes you can hear from each spot, and which of them are in direct radio
 range versus only reachable through relays. It listens on the mesh's radio and
 reads the cleartext header of every frame, so it needs no channel key and
-counts traffic on any channel. Drive or walk the area and it logs where each
-node was heard; the receiver only listens and never transmits.
+counts traffic on any channel. Nodes on the public default channel (PSK `AQ==`)
+are additionally labelled with the name they broadcast about themselves; nodes
+on channels whose keys you do not have are logged by number. Drive or walk the
+area and it logs where each node was heard; the receiver only listens and never
+transmits.
 
 1. Attach the **Cap LoRa-1262** with its antenna. Select **Mesh Coverage** below
    **Meshtastic Range Test** on the main menu.
 2. Set **Spreading factor**, **Bandwidth**, **Coding rate**, and **Frequency** to
    match the local mesh. These are the same radio settings as Range Test — change
-   them in either place and both modes follow. There is no channel or key to set.
+   them in either place and both modes follow. There is no channel or key to set;
+   names resolve on the default channel automatically, whatever radio preset it uses.
 3. Select **Start**. As with Range Test you are asked once for your Cardputer
    login password to power the GPS (a Grove GPS needs none). The dashboard shows
    the total nodes heard and how many were heard directly, plus the current GPS
@@ -171,11 +175,14 @@ node was heard; the receiver only listens and never transmits.
 
 A node heard with no hops consumed is in direct RF range; a node heard only
 after one or more relays is reachable through the mesh but not directly. Every
-packet is saved with its time, node, hop count, RSSI, SNR, and the GPS position
-where it arrived, under `~/.local/share/zerogotchi/coverage/` as a JSON survey
-and a matching `.csv` (with a `direct` column and per-packet coordinates) for
-mapping tools. The stop screen summarises distinct nodes, how many were direct,
-the closest direct node, and the deepest relayed node. Reopen a survey under
+packet is saved with its time, node (and its name, when known), hop count, RSSI,
+SNR, and the GPS position where it arrived, under
+`~/.local/share/zerogotchi/coverage/` as a JSON survey and a matching `.csv`
+(with `name`/`short`, a `direct` column, and per-packet coordinates) for mapping
+tools. A node first heard before it broadcast its name is back-filled once the
+name arrives, so every sighting of it carries the label. The stop screen
+summarises distinct nodes, how many were direct, the closest direct node, and
+the deepest relayed node (named where known). Reopen a survey under
 **Mesh Coverage → Saved surveys**. Private Zones pause logging.
 
 ## Sub-Ghz Monitor

@@ -1,16 +1,18 @@
 """Passive Meshtastic mesh-coverage survey over the LoRa cap.
 
-Like Range Test, but channel-agnostic and receive-only: it never decrypts
-anything. For every frame on the mesh's radio it reads the cleartext
-over-the-air header -- the originating node and the hop count -- and logs
-where the packet was heard. A node heard with no hops consumed is in direct
-radio range; a node heard only after one or more relays is reachable through
-the mesh but not directly. Drive or walk the area to map how much of the mesh
-each spot can hear.
+Like Range Test, but channel-agnostic and receive-only. For every frame on the
+mesh's radio it reads the cleartext over-the-air header -- the originating node
+and the hop count -- and logs where the packet was heard. A node heard with no
+hops consumed is in direct radio range; a node heard only after one or more
+relays is reachable through the mesh but not directly. Drive or walk the area to
+map how much of the mesh each spot can hear.
 
-Because only the cleartext header is read, no channel key is needed and traffic
-on any channel counts, including channels whose keys you do not have. The radio
-is never keyed for transmit; this only listens.
+The header is cleartext, so traffic on any channel counts, including channels
+whose keys you do not have -- those nodes are logged by number. As a convenience
+the public default channel (PSK "AQ==") is also decrypted just far enough to
+read the NodeInfo a node broadcasts about itself, so default-channel nodes are
+labelled with their name once heard; every other channel stays by number. The
+radio is never keyed for transmit; this only listens.
 """
 from __future__ import annotations
 
@@ -49,6 +51,34 @@ def hops_used(hop_start, hop_limit):
     return max(0, (hop_start or 0) - (hop_limit or 0))
 
 
+def name_from(packet):
+    """A (node_num, long, short) name learned from a trusted NodeInfo, else None.
+
+    Only NodeInfo frames that decrypted on the default channel carry a name, and
+    only when the ``User.id`` inside matches the sender in the cleartext header:
+    that match is the proof the decrypt was genuine, so a frame on another
+    channel (wrong key -> garbage) can never inject a bogus name.
+    """
+    if packet.portnum != rangetest.PORT_NODEINFO:
+        return None
+    if packet.user_id != packet.sender:
+        return None
+    long_name = packet.long_name.strip()
+    short = packet.short_name.strip()
+    if not long_name and not short:
+        return None
+    return packet.node_num, long_name, short
+
+
+def attach_names(records, names):
+    """Label every sighting with its node's learned name, back-filling earlier
+    sightings heard before that node's NodeInfo arrived."""
+    for row in records:
+        long_name, short = names.get(row.get("node_num"), ("", ""))
+        row["name"], row["short"] = long_name, short
+    return records
+
+
 def summarize(records):
     """Per-node coverage: direct vs relayed, hop reach, and signal spread."""
     nodes = {}
@@ -56,9 +86,13 @@ def summarize(records):
         sender = row["sender"]
         used = hops_used(row.get("hop_start"), row.get("hop_limit"))
         node = nodes.setdefault(sender, {
-            "sender": sender, "packets": 0, "snr": [], "rssi": [],
-            "min_hops": used, "direct": False,
+            "sender": sender, "name": "", "short": "", "packets": 0,
+            "snr": [], "rssi": [], "min_hops": used, "direct": False,
         })
+        if not node["name"] and row.get("name"):
+            node["name"] = row["name"]
+        if not node["short"] and row.get("short"):
+            node["short"] = row["short"]
         node["packets"] += 1
         node["min_hops"] = min(node["min_hops"], used)
         if used == 0:
@@ -102,7 +136,7 @@ def save_survey(records):
 
 
 def write_csv(path, records):
-    columns = ["time", "sender", "hops", "direct", "rssi", "snr",
+    columns = ["time", "sender", "name", "short", "hops", "direct", "rssi", "snr",
                "hop_limit", "hop_start", "latitude", "longitude", "accuracy"]
     handle = tempfile.NamedTemporaryFile(mode="w", prefix=".cov-", dir=path.parent,
                                          delete=False, encoding="utf-8", newline="")
@@ -116,6 +150,7 @@ def write_csv(path, records):
                 used = hops_used(row.get("hop_start"), row.get("hop_limit"))
                 writer.writerow({
                     "time": row.get("time", ""), "sender": row.get("sender", ""),
+                    "name": row.get("name", ""), "short": row.get("short", ""),
                     "hops": used, "direct": int(used == 0),
                     "rssi": row.get("rssi", ""), "snr": row.get("snr", ""),
                     "hop_limit": row.get("hop_limit", ""), "hop_start": row.get("hop_start", ""),
@@ -158,6 +193,11 @@ def run(label, spreading, bandwidth, coding, frequency, position, cancel, report
     profile = lora.Profile(frequency, bandwidth, spreading, coding,
                            rangetest.MESHTASTIC_SYNC, rangetest.PREAMBLE)
     zones = survey_privacy.zones()
+    # The public default channel (PSK "AQ==") is decrypted only far enough to
+    # read the NodeInfo names nodes broadcast; every other channel stays
+    # header-only. Independent of the radio preset, so a custom default works.
+    key = rangetest.expand_key(rangetest.DEFAULT_PSK)
+    names = {}
     records = []
     nodes = set()
     direct = set()
@@ -185,16 +225,21 @@ def run(label, spreading, bandwidth, coding, frequency, position, cancel, report
             received = radio.packet()
             if received:
                 frame, rssi, snr = received
-                packet = rangetest.decode(frame, None)  # header only, no key
+                packet = rangetest.decode(frame, key)  # default key: for names
                 if packet:
                     nodes.add(packet.sender)
+                    learned = name_from(packet)
+                    if learned:
+                        names[learned[0]] = (learned[1], learned[2])
                     used = hops_used(packet.hop_start, packet.hop_limit)
                     if used == 0:
                         direct.add(packet.sender)
                     if len(records) < MAX_RECORDS:
+                        name, short = names.get(packet.node_num, ("", ""))
                         records.append({
                             "time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
                             "sender": packet.sender, "node_num": packet.node_num,
+                            "name": name, "short": short,
                             "hop_limit": packet.hop_limit, "hop_start": packet.hop_start,
                             "rssi": rssi, "snr": snr,
                             "receiver": [fix.latitude, fix.longitude, fix.accuracy] if fix else None,
@@ -203,6 +248,7 @@ def run(label, spreading, bandwidth, coding, frequency, position, cancel, report
                         dropped += 1
                     report(status("Listening"))
             cancel.wait(0.045)
+    attach_names(records, names)  # back-fill nodes named only after being heard
     saved = tuple(records)
     if saved:
         save_survey(saved)

@@ -1023,7 +1023,7 @@ class App:
     def coverage(self):
         spreading, bandwidth, coding = self.rt_custom()
         self.screen("Mesh Coverage",
-                    "Map how much of the mesh you hear. No key needed; radio is shared with Range Test.",
+                    "Map how much of the mesh you hear. Radio shared with Range Test; default-channel nodes show their name.",
                     (("Start", self.start_coverage),
                      ("Saved surveys", self.saved_coverage_surveys),
                      (f"Spreading factor: {spreading}", self.cov_set_sf),
@@ -1098,14 +1098,16 @@ class App:
                 pass
         summary = coverage.summarize(survey.records)
         if summary:
+            def who(node):
+                return node.get("name") or node.get("short") or node["sender"]
             lines = [f"{stats.nodes} nodes · {stats.direct} direct · {stats.packets} packets"]
             top = summary[0]
             if top["direct"] and "rssi_best" in top:
-                lines.append(f"Closest: {top['sender']} · {top['rssi_best']:g} dBm")
+                lines.append(f"Closest: {who(top)} · {top['rssi_best']:g} dBm")
             relayed = [node for node in summary if not node["direct"]]
             if relayed:
                 far = max(relayed, key=lambda node: node["min_hops"])
-                lines.append(f"Deepest: {far['sender']} · {far['min_hops']} hops")
+                lines.append(f"Deepest: {who(far)} · {far['min_hops']} hops")
             message = "\n".join(lines)
         else:
             message = "No Meshtastic packets heard on this radio."

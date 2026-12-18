@@ -17,7 +17,10 @@ version heading when publishing a release.
   only via relays. Logs each sighting with hop count, RSSI, SNR, and GPS, shows a
   live node and direct-node count, saves JSON and CSV coverage surveys under
   `coverage/`, and folds session totals into Lifetime Results. Shares the mesh
-  radio settings with Range Test.
+  radio settings with Range Test. Nodes on the public default channel (PSK
+  `AQ==`) are labelled with the name they broadcast about themselves -- read from
+  their NodeInfo and verified against the sender, with earlier sightings
+  back-filled once the name is heard; nodes on other channels stay by number.
 
 - Add receive-only **Meshtastic Range Test** for the Cap LoRa-1262: a passive
   coverage and range-testing mode alongside Meshmapping. Set the sender's exact
