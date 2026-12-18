@@ -10,15 +10,17 @@ version heading when publishing a release.
 
 ## Unreleased
 
-- Add receive-only **Range Test** for the Cap LoRa-1262: a passive Meshtastic
-  coverage and range-testing mode alongside Meshmapping. Matches any modem
-  preset, frequency, and channel (public default or a private base64 key),
-  logs each received packet with RSSI, SNR, hop counts, and GPS position, and
-  decodes Range Test `seq` numbers to report per-sender delivery rate and loss.
-  Saves GPS-tagged JSON and CSV surveys under `rangetest/` and reports a summary
-  on stop. Also surfaces packet SNR from the LoRa cap, previously discarded.
-  Offline decoder tests only; on-device reception against a live Meshtastic
-  sender is still to be verified.
+- Add receive-only **Meshtastic Range Test** for the Cap LoRa-1262: a passive
+  coverage and range-testing mode alongside Meshmapping. Set the sender's exact
+  LoRa radio (spreading factor, bandwidth, coding rate), frequency, and channel
+  (public default or a private base64 key), then it logs each received packet
+  with RSSI, SNR, hop counts, and GPS position, and decodes Range Test `seq`
+  numbers to report per-sender delivery rate and loss. Prompts once for the
+  login password to power the GPS receiver, like Wardriving. Saves GPS-tagged
+  JSON and CSV surveys under `rangetest/`, reports a summary on stop, and folds
+  session totals into Lifetime Results. Also surfaces packet SNR from the LoRa
+  cap, previously discarded. Verified on-device against a live Meshtastic sender
+  on a private channel.
 
 ## [0.4.28](https://github.com/unagisan69/Zerogotchi/releases/tag/v0.4.28)
 

@@ -700,6 +700,7 @@ class App:
             (AUTO_ATTACK_TITLE, lambda: self.mode_results("auto", AUTO_ATTACK_TITLE)),
             (MANUAL_ATTACK_TITLE, lambda: self.mode_results("manual", MANUAL_ATTACK_TITLE)),
             ("Wardriving", lambda: self.mode_results("wardriving", "Wardriving")),
+            ("Meshtastic Range Test", lambda: self.mode_results("rangetest", "Meshtastic Range Test")),
             ("Reset lifetime results", self.confirm_reset_results),
         ), back=self.home)
 
@@ -714,6 +715,10 @@ class App:
             lines = [f"Sessions: {sessions}   Wi-Fi scans: {totals.get('scans', 0)}",
                      f"New Wi-Fi BSSIDs: {totals.get('networks', 0)}",
                      f"New Bluetooth LE addresses: {totals.get('bluetooth', 0)}"]
+        elif mode == "rangetest":
+            lines = [f"Sessions: {sessions}   Packets heard: {totals.get('packets', 0)}",
+                     f"Range-test packets decoded: {totals.get('range_packets', 0)}",
+                     f"GPS-tagged packets: {totals.get('located', 0)}"]
         else:
             attempts = totals.get("attempts", 0)
             successes = totals.get("successes", 0)
@@ -962,6 +967,15 @@ class App:
 
     def rangetest_done(self, survey, back=None):
         stats = survey.status
+        if back is None:
+            # A freshly finished run (not a reopened saved survey): fold it into
+            # the lifetime counters. A counter failure must not hide the summary.
+            located = sum(1 for row in survey.records if row.get("receiver"))
+            try:
+                lifetime.add(wifi.DATA, "rangetest", sessions=1, packets=stats.packets,
+                             range_packets=stats.range_packets, located=located)
+            except OSError:
+                pass
         summary = rangetest.summarize(survey.records)
         if summary:
             top = summary[0]

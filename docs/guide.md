@@ -294,9 +294,11 @@ capture attempts, WPA handshakes, PMKID-only results, and the percentage of
 attempts that saved either usable result. Manual also shows deauth-only
 sessions. Canceled attempts count if they saved usable material. Wardriving
 shows sessions, completed Wi-Fi scans, and new Wi-Fi and BLE addresses saved.
+**Meshtastic Range Test** shows sessions, total packets heard, range-test
+packets decoded, and how many packets were tagged with a GPS position.
 
 Counters start with this version. **Reset lifetime results** clears the
-counters for all three modes. Saved captures, surveys, and the Wardriving
+counters for every mode. Saved captures, surveys, and the Wardriving
 address index are retained.
 
 ## Grove GPS Unit v1.1
