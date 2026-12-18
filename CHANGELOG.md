@@ -10,6 +10,15 @@ version heading when publishing a release.
 
 ## Unreleased
 
+- Add receive-only **Mesh Coverage** for the Cap LoRa-1262: a passive survey of
+  how much of a Meshtastic mesh you can hear from each spot. It reads every
+  frame's cleartext header, so it needs no channel key and counts traffic on any
+  channel, and classifies each node as heard directly (0 hops, true RF range) or
+  only via relays. Logs each sighting with hop count, RSSI, SNR, and GPS, shows a
+  live node and direct-node count, saves JSON and CSV coverage surveys under
+  `coverage/`, and folds session totals into Lifetime Results. Shares the mesh
+  radio settings with Range Test.
+
 - Add receive-only **Meshtastic Range Test** for the Cap LoRa-1262: a passive
   coverage and range-testing mode alongside Meshmapping. Set the sender's exact
   LoRa radio (spreading factor, bandwidth, coding rate), frequency, and channel

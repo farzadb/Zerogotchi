@@ -150,6 +150,34 @@ and the best and average SNR. Reopen a survey under **Range Test → Saved
 surveys**. Private Zones pause logging, so observations inside a zone are never
 recorded.
 
+## Mesh Coverage
+
+Where Range Test measures one link, Mesh Coverage measures the whole mesh: how
+many nodes you can hear from each spot, and which of them are in direct radio
+range versus only reachable through relays. It listens on the mesh's radio and
+reads the cleartext header of every frame, so it needs no channel key and
+counts traffic on any channel. Drive or walk the area and it logs where each
+node was heard; the receiver only listens and never transmits.
+
+1. Attach the **Cap LoRa-1262** with its antenna. Select **Mesh Coverage** below
+   **Meshtastic Range Test** on the main menu.
+2. Set **Spreading factor**, **Bandwidth**, **Coding rate**, and **Frequency** to
+   match the local mesh. These are the same radio settings as Range Test — change
+   them in either place and both modes follow. There is no channel or key to set.
+3. Select **Start**. As with Range Test you are asked once for your Cardputer
+   login password to power the GPS (a Grove GPS needs none). The dashboard shows
+   the total nodes heard and how many were heard directly, plus the current GPS
+   position. Move around to extend coverage; press **Esc** to stop.
+
+A node heard with no hops consumed is in direct RF range; a node heard only
+after one or more relays is reachable through the mesh but not directly. Every
+packet is saved with its time, node, hop count, RSSI, SNR, and the GPS position
+where it arrived, under `~/.local/share/zerogotchi/coverage/` as a JSON survey
+and a matching `.csv` (with a `direct` column and per-packet coordinates) for
+mapping tools. The stop screen summarises distinct nodes, how many were direct,
+the closest direct node, and the deepest relayed node. Reopen a survey under
+**Mesh Coverage → Saved surveys**. Private Zones pause logging.
+
 ## Sub-Ghz Monitor
 
 1. Complete the **Kernel SPI setup** below for your hat, then open
@@ -295,7 +323,9 @@ attempts that saved either usable result. Manual also shows deauth-only
 sessions. Canceled attempts count if they saved usable material. Wardriving
 shows sessions, completed Wi-Fi scans, and new Wi-Fi and BLE addresses saved.
 **Meshtastic Range Test** shows sessions, total packets heard, range-test
-packets decoded, and how many packets were tagged with a GPS position.
+packets decoded, and how many packets were tagged with a GPS position. **Mesh
+Coverage** shows sessions, packets heard, node sightings, how many were heard
+in direct RF range, and GPS-tagged packets.
 
 Counters start with this version. **Reset lifetime results** clears the
 counters for every mode. Saved captures, surveys, and the Wardriving
@@ -487,6 +517,7 @@ Brightness is restored when the app exits.
 | WiGLE surveys | `~/.local/share/zerogotchi/wigle/` |
 | Mesh surveys | `~/.local/share/zerogotchi/mesh/` |
 | Range-test surveys (JSON and CSV) | `~/.local/share/zerogotchi/rangetest/` |
+| Coverage surveys (JSON and CSV) | `~/.local/share/zerogotchi/coverage/` |
 | Latest Auto session log | `~/.local/share/zerogotchi/auto-session.log` |
 | Settings and owner-only credentials | `~/.config/zerogotchi/` |
 

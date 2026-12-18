@@ -29,6 +29,7 @@ import subghz_library
 import upload_queue
 import lifetime
 import meshmapping
+import coverage
 import rangetest
 import survey_privacy
 import updater
@@ -225,6 +226,12 @@ class Display:
             self.draw_survey_gps(draw, status.phase, location, satellites)
             if status.phase != "Private":
                 draw.text((124, 121), f"{status.range_packets} range-test", font=self.small, fill=MUTED)
+        elif isinstance(status, coverage.Status):
+            draw.text((124, 32), status.profile or "Mesh Coverage", font=self.small, fill=MUTED)
+            draw.text((124, 49), f"{status.nodes} nodes", font=self.body, fill=WHITE)
+            self.draw_survey_gps(draw, status.phase, location, satellites)
+            if status.phase != "Private":
+                draw.text((124, 121), f"{status.direct} heard directly", font=self.small, fill=MUTED)
         elif isinstance(status, wifi.AttackStatus):
             self.draw_attack_stats(draw, status)
         else:
@@ -447,6 +454,7 @@ class App:
         self.screen("Zerogotchi", items=(
             (AUTO_ATTACK_TITLE, self.auto), ("Wardriving", self.wardriving),
             ("Meshmapping", self.meshmapping), ("Meshtastic Range Test", self.rangetest),
+            ("Mesh Coverage", self.coverage),
             ("Sub-Ghz", self.subghz),
             (MANUAL_ATTACK_TITLE, self.disclaimer),
             ("Results", self.results), ("Upload queue", self.uploads),
@@ -701,6 +709,7 @@ class App:
             (MANUAL_ATTACK_TITLE, lambda: self.mode_results("manual", MANUAL_ATTACK_TITLE)),
             ("Wardriving", lambda: self.mode_results("wardriving", "Wardriving")),
             ("Meshtastic Range Test", lambda: self.mode_results("rangetest", "Meshtastic Range Test")),
+            ("Mesh Coverage", lambda: self.mode_results("coverage", "Mesh Coverage")),
             ("Reset lifetime results", self.confirm_reset_results),
         ), back=self.home)
 
@@ -718,6 +727,10 @@ class App:
         elif mode == "rangetest":
             lines = [f"Sessions: {sessions}   Packets heard: {totals.get('packets', 0)}",
                      f"Range-test packets decoded: {totals.get('range_packets', 0)}",
+                     f"GPS-tagged packets: {totals.get('located', 0)}"]
+        elif mode == "coverage":
+            lines = [f"Sessions: {sessions}   Packets heard: {totals.get('packets', 0)}",
+                     f"Node sightings: {totals.get('nodes', 0)}   Direct-RF: {totals.get('direct', 0)}",
                      f"GPS-tagged packets: {totals.get('located', 0)}"]
         else:
             attempts = totals.get("attempts", 0)
@@ -1006,6 +1019,114 @@ class App:
         self.screen("Saved range-test surveys", "" if paths else "No range-test surveys yet.",
                     tuple((path.stem[10:25], lambda path=path: open_survey(path)) for path in paths),
                     back=self.rangetest)
+
+    def coverage(self):
+        spreading, bandwidth, coding = self.rt_custom()
+        self.screen("Mesh Coverage",
+                    "Map how much of the mesh you hear. No key needed; radio is shared with Range Test.",
+                    (("Start", self.start_coverage),
+                     ("Saved surveys", self.saved_coverage_surveys),
+                     (f"Spreading factor: {spreading}", self.cov_set_sf),
+                     (f"Bandwidth: {bandwidth:g} kHz", self.cov_set_bw),
+                     (f"Coding rate: 4/{coding}", self.cov_set_cr),
+                     (f"Frequency: {self.rt_frequency():.7g} MHz", self.cov_set_frequency)),
+                    back=self.home)
+
+    def cov_pick(self, title, name, choices, label):
+        def save(value):
+            wifi.save_setting(name, value if isinstance(value, str) else f"{value:g}")
+            self.coverage()
+
+        self.screen(title, "Match the local mesh's radio.",
+                    tuple((label(value), lambda value=value: save(value)) for value in choices),
+                    self.coverage)
+
+    def cov_set_sf(self):
+        self.cov_pick("Spreading factor", "rt-sf", rangetest.SPREADINGS, lambda v: f"SF{v}")
+
+    def cov_set_bw(self):
+        self.cov_pick("Bandwidth", "rt-bw", rangetest.BANDWIDTHS, lambda v: f"{v:g} kHz")
+
+    def cov_set_cr(self):
+        self.cov_pick("Coding rate", "rt-cr", rangetest.CODINGS, lambda v: f"4/{v}")
+
+    def cov_set_frequency(self):
+        def save(value):
+            number = float(value)
+            if not 100 <= number <= 1000:
+                self.cov_set_frequency()
+                self.update_editor("Use 100 to 1000 MHz.")
+                return
+            wifi.save_setting("rt-frequency", f"{number:.7g}")
+            self.coverage()
+
+        self.edit("Coverage frequency",
+                  "Mesh channel frequency in MHz (Meshtastic app → Radio Configuration).",
+                  re.compile(r"[0-9]+(?:\.[0-9]+)?"), 12, save, self.coverage,
+                  initial=f"{self.rt_frequency():.7g}")
+
+    def start_coverage(self):
+        spreading, bandwidth, coding = self.rt_custom()
+        frequency = self.rt_frequency()
+        label = f"SF{spreading} BW{bandwidth:g}"
+
+        def authenticate(password):
+            monitor = gnss.GnssMonitor(wifi.HELPER, password)
+            self.gnss = monitor
+            self.wardrive_location = None
+            self.work("Mesh Coverage", "",
+                      lambda: coverage.run(label, spreading, bandwidth, coding, frequency,
+                                           lambda: monitor.position(time.monotonic()),
+                                           self.cancel, self.report_capture),
+                      self.coverage_done, self.coverage, cancellable=True)
+            self.auto_status = coverage.Status("Starting")
+
+        if gnss.source_key() == "grove":
+            authenticate("")
+            return
+        self.edit("Cardputer user password", "Enter your Cardputer login password to power GPS.",
+                  re.compile(r"[ -~]{1,256}"), 256, authenticate, self.coverage, masked=True)
+
+    def coverage_done(self, survey, back=None):
+        stats = survey.status
+        if back is None:
+            located = sum(1 for row in survey.records if row.get("receiver"))
+            try:
+                lifetime.add(wifi.DATA, "coverage", sessions=1, packets=stats.packets,
+                             nodes=stats.nodes, direct=stats.direct, located=located)
+            except OSError:
+                pass
+        summary = coverage.summarize(survey.records)
+        if summary:
+            lines = [f"{stats.nodes} nodes · {stats.direct} direct · {stats.packets} packets"]
+            top = summary[0]
+            if top["direct"] and "rssi_best" in top:
+                lines.append(f"Closest: {top['sender']} · {top['rssi_best']:g} dBm")
+            relayed = [node for node in summary if not node["direct"]]
+            if relayed:
+                far = max(relayed, key=lambda node: node["min_hops"])
+                lines.append(f"Deepest: {far['sender']} · {far['min_hops']} hops")
+            message = "\n".join(lines)
+        else:
+            message = "No Meshtastic packets heard on this radio."
+        options = (("Back to saved surveys", back) if back else ("Exit to main menu", self.home),)
+        self.screen("Saved coverage survey" if back else "Mesh Coverage stopped", message, options,
+                    back=back or self.home)
+
+    def saved_coverage_surveys(self):
+        paths = coverage.saved_surveys()
+
+        def open_survey(path):
+            try:
+                survey = coverage.load_survey(path)
+                self.coverage_done(survey, back=self.saved_coverage_surveys)
+            except (wifi.WifiError, TypeError, ValueError) as error:
+                message = str(error) if isinstance(error, wifi.WifiError) else "The survey contains invalid data."
+                self.screen("Mesh Coverage", message, back=self.saved_coverage_surveys)
+
+        self.screen("Saved coverage surveys", "" if paths else "No coverage surveys yet.",
+                    tuple((path.stem[9:24], lambda path=path: open_survey(path)) for path in paths),
+                    back=self.coverage)
 
     def auto_log(self):
         try:
@@ -1612,6 +1733,8 @@ class App:
                     self.screen("Stopping Meshmapping", "Saving mesh observations…", footer="Please wait")
                 elif isinstance(self.auto_status, rangetest.Status):
                     self.screen("Stopping Range Test", "Saving received packets…", footer="Please wait")
+                elif isinstance(self.auto_status, coverage.Status):
+                    self.screen("Stopping Mesh Coverage", "Saving mesh observations…", footer="Please wait")
                 elif isinstance(self.auto_status, wifi.AutoStatus):
                     self.screen("Stopping Auto", "Finishing the current operation…", footer="Please wait")
                 else:
@@ -1701,7 +1824,7 @@ class App:
                         self.screen("Zerogotchi", "Could not read or save app data.", back=self.failed)
                 if self.future and not self.cancel.is_set():
                     update = self.capture_update
-                    if isinstance(update, (wifi.AutoStatus, wifi.AttackStatus, wigle.WardriveStatus, meshmapping.Status, rangetest.Status, subghz.Status, subghz_library.Progress)) and update != self.auto_status:
+                    if isinstance(update, (wifi.AutoStatus, wifi.AttackStatus, wigle.WardriveStatus, meshmapping.Status, rangetest.Status, coverage.Status, subghz.Status, subghz_library.Progress)) and update != self.auto_status:
                         self.auto_status, self.dirty = update, True
                     elif isinstance(update, str) and update != self.message:
                         self.message, self.dirty = update, True
@@ -1727,7 +1850,7 @@ class App:
                 else:
                     listening_since = None
                 if self.auto_status:
-                    if isinstance(self.auto_status, (wigle.WardriveStatus, meshmapping.Status, rangetest.Status)):
+                    if isinstance(self.auto_status, (wigle.WardriveStatus, meshmapping.Status, rangetest.Status, coverage.Status)):
                         sat_count = self.gnss.satellites(now) if self.gnss else None
                         if sat_count != satellites:
                             satellites, self.dirty = sat_count, True
