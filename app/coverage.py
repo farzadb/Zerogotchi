@@ -34,9 +34,20 @@ import wifi
 
 
 MAX_RECORDS = 20_000            # Bound memory on a long drive.
-TRACK_INTERVAL = 5.0            # Seconds between GPS track points.
-TRACK_GAP = 30.0                # Longer without a point starts a new track segment.
-MAX_TRACK_POINTS = 20_000       # About 28 hours at one point every 5 seconds.
+TRACK_INTERVAL = 5              # Default seconds between GPS track points.
+TRACK_INTERVALS = (1, 2, 5, 10, 15, 30, 60)    # Choices offered in the menu.
+TRACK_GAP = 30.0                # A longer dropout (or 3 intervals) starts a new segment.
+MAX_TRACK_POINTS = 20_000       # About 28 hours at 5 s; 5.5 hours at 1 s.
+
+
+def track_interval(setting):
+    """The saved track-interval setting in seconds, or the default if it is
+    unset or not one of the offered choices."""
+    try:
+        value = int(setting)
+    except ValueError:
+        return TRACK_INTERVAL
+    return value if value in TRACK_INTERVALS else TRACK_INTERVAL
 
 
 @dataclass(frozen=True)
@@ -62,9 +73,13 @@ class Track:
     Points are grouped into segments. A new segment starts after a gap with no
     fix longer than ``gap`` seconds, or after ``pause()`` (a Private Zone), so a
     map never draws a straight line across a dropout or through a private area.
+    By default ``gap`` is 30 seconds, or three intervals if that is longer, so a
+    slow interval does not split the track at every point.
     """
 
-    def __init__(self, interval=TRACK_INTERVAL, gap=TRACK_GAP, limit=MAX_TRACK_POINTS):
+    def __init__(self, interval=TRACK_INTERVAL, gap=None, limit=MAX_TRACK_POINTS):
+        if gap is None:
+            gap = max(TRACK_GAP, 3 * interval)
         self.interval, self.gap, self.limit = interval, gap, limit
         self.segments = []
         self.points = 0
@@ -283,7 +298,8 @@ def load_survey(path):
                          direct=len(direct)), tuple(records), track_points(path))
 
 
-def run(label, spreading, bandwidth, coding, frequency, position, cancel, report):
+def run(label, spreading, bandwidth, coding, frequency, position, cancel, report,
+        track_interval=TRACK_INTERVAL):
     import lora
 
     profile = lora.Profile(frequency, bandwidth, spreading, coding,
@@ -295,7 +311,7 @@ def run(label, spreading, bandwidth, coding, frequency, position, cancel, report
     key = rangetest.expand_key(rangetest.DEFAULT_PSK)
     names = {}
     records = []
-    track = Track()
+    track = Track(track_interval)
     nodes = set()
     direct = set()
     dropped = 0

@@ -236,12 +236,35 @@ class TrackLog(unittest.TestCase):
             track.add(fix(now), now)
         self.assertEqual(track.points, 2)
 
+    def test_slow_interval_does_not_split_every_point(self):
+        track = coverage.Track(interval=60)        # gap defaults to 3 intervals
+        for now in (0, 60, 120, 180):
+            track.add(fix(now), now)
+        self.assertEqual([len(segment) for segment in track.segments], [4])
+
+    def test_fast_interval_keeps_the_30_second_gap(self):
+        self.assertEqual(coverage.Track(interval=1).gap, coverage.TRACK_GAP)
+
     def test_point_carries_position_and_utc_time(self):
         track = coverage.Track()
         track.add(fix(0, 51.5, -114.25), 0, when=datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc))
         point = track.segments[0][0]
         self.assertEqual((point["latitude"], point["longitude"]), (51.5, -114.25))
         self.assertEqual(point["time"], "2026-01-02T03:04:05Z")
+
+
+class TrackIntervalSetting(unittest.TestCase):
+    def test_default_is_five_seconds(self):
+        self.assertEqual(coverage.TRACK_INTERVAL, 5)
+        self.assertIn(coverage.TRACK_INTERVAL, coverage.TRACK_INTERVALS)
+
+    def test_saved_choice_is_used(self):
+        self.assertEqual(coverage.track_interval("2"), 2)
+        self.assertEqual(coverage.track_interval("60"), 60)
+
+    def test_unset_or_invalid_falls_back_to_default(self):
+        for setting in ("", "abc", "0", "-5", "7", "2.5"):
+            self.assertEqual(coverage.track_interval(setting), coverage.TRACK_INTERVAL, setting)
 
 
 class Gpx(unittest.TestCase):
@@ -298,7 +321,7 @@ class FakeClock:
 
 
 class RunLogsTrack(unittest.TestCase):
-    def run_survey(self, stop, private=lambda now: False):
+    def run_survey(self, stop, private=lambda now: False, **options):
         clock = FakeClock(stop)
         radio = FakeRadio()
 
@@ -315,7 +338,7 @@ class RunLogsTrack(unittest.TestCase):
                 mock.patch.object(coverage.survey_privacy, "private",
                                   lambda point, zones: private(clock.now)):
             survey = coverage.run("SF11 BW250", 11, 250, 5, 906.875,
-                                  lambda: fix(clock.now), clock, lambda status: None)
+                                  lambda: fix(clock.now), clock, lambda status: None, **options)
             saved = coverage.saved_surveys()
             loaded = coverage.load_survey(saved[0]) if saved else None
             gpx = saved[0].with_suffix(".gpx").read_text(encoding="utf-8") if saved else ""
@@ -327,6 +350,11 @@ class RunLogsTrack(unittest.TestCase):
         self.assertEqual(survey.track_points, 5)   # about every 5 s over 21 s
         self.assertIsNotNone(loaded)               # saved despite no packets
         self.assertEqual(loaded.track_points, 5)
+        self.assertEqual(gpx.count("<trkseg>"), 1)
+
+    def test_chosen_interval_sets_the_point_rate(self):
+        survey, _, gpx, _ = self.run_survey(stop=21, track_interval=2)
+        self.assertEqual(survey.track_points, 11)  # 0, 2, 4 ... 20
         self.assertEqual(gpx.count("<trkseg>"), 1)
 
     def test_private_zone_pauses_and_splits_the_track(self):

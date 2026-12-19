@@ -1029,17 +1029,26 @@ class App:
                      (f"Spreading factor: {spreading}", self.cov_set_sf),
                      (f"Bandwidth: {bandwidth:g} kHz", self.cov_set_bw),
                      (f"Coding rate: 4/{coding}", self.cov_set_cr),
-                     (f"Frequency: {self.rt_frequency():.7g} MHz", self.cov_set_frequency)),
+                     (f"Frequency: {self.rt_frequency():.7g} MHz", self.cov_set_frequency),
+                     (f"GPS track: every {self.cov_track_interval()} s", self.cov_set_track_interval)),
                     back=self.home)
 
-    def cov_pick(self, title, name, choices, label):
+    def cov_track_interval(self):
+        return coverage.track_interval(wifi.read_setting("cov-track-interval"))
+
+    def cov_pick(self, title, name, choices, label, message="Match the local mesh's radio."):
         def save(value):
             wifi.save_setting(name, value if isinstance(value, str) else f"{value:g}")
             self.coverage()
 
-        self.screen(title, "Match the local mesh's radio.",
+        self.screen(title, message,
                     tuple((label(value), lambda value=value: save(value)) for value in choices),
                     self.coverage)
+
+    def cov_set_track_interval(self):
+        self.cov_pick("GPS track interval", "cov-track-interval", coverage.TRACK_INTERVALS,
+                      lambda v: f"Every {v} s" + (" (default)" if v == coverage.TRACK_INTERVAL else ""),
+                      "How often to log your GPS track.")
 
     def cov_set_sf(self):
         self.cov_pick("Spreading factor", "rt-sf", rangetest.SPREADINGS, lambda v: f"SF{v}")
@@ -1068,6 +1077,7 @@ class App:
     def start_coverage(self):
         spreading, bandwidth, coding = self.rt_custom()
         frequency = self.rt_frequency()
+        interval = self.cov_track_interval()
         label = f"SF{spreading} BW{bandwidth:g}"
 
         def authenticate(password):
@@ -1077,7 +1087,7 @@ class App:
             self.work("Mesh Coverage", "",
                       lambda: coverage.run(label, spreading, bandwidth, coding, frequency,
                                            lambda: monitor.position(time.monotonic()),
-                                           self.cancel, self.report_capture),
+                                           self.cancel, self.report_capture, interval),
                       self.coverage_done, self.coverage, cancellable=True)
             self.auto_status = coverage.Status("Starting")
 

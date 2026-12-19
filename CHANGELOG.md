@@ -22,7 +22,8 @@ version heading when publishing a release.
   their NodeInfo and verified against the sender, with earlier sightings
   back-filled once the name is heard; nodes on other channels stay by number.
   Verified on-device against a live Meshtastic mesh. Also records a GPS track
-  every 5 seconds, whether or not packets arrive, saved beside each survey as a
+  at an interval set under **Mesh Coverage → GPS track** (1 to 60 seconds,
+  default 5), whether or not packets arrive, saved beside each survey as a
   `.gpx` file for mapping the whole walk or drive; GPS dropouts and Private Zones
   split the track into segments, and a survey is kept even if nothing was heard.
   The track was tested offline only.

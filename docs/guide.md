@@ -182,13 +182,17 @@ SNR, and the GPS position where it arrived, under
 tools. A node first heard before it broadcast its name is back-filled once the
 name arrives, so every sighting of it carries the label.
 
-Mesh Coverage also records your own path: every 5 seconds, whether or not a
+Mesh Coverage also records your own path: at a set interval, whether or not a
 packet arrives, it logs the GPS position as a track and saves it beside the
 survey as a `.gpx` file with the same name. Open it in any mapping tool (Google
 Earth, OsmAnd, gpx.studio, QGIS) to see the whole walk or drive, including the
 stretches where nothing was heard; a survey is saved even if no packets were
-heard at all. The track starts a new segment after a GPS dropout of more than
-30 seconds, so maps do not draw a straight line across the gap.
+heard at all. Choose the interval under **Mesh Coverage → GPS track**: 1, 2, 5,
+10, 15, 30, or 60 seconds (default 5). A shorter interval gives a finer track
+when driving; a track holds up to 20,000 points (about 28 hours at 5 seconds,
+5½ hours at 1 second). The track starts a new segment after a GPS dropout of
+more than 30 seconds (or three intervals, if longer), so maps do not draw a
+straight line across the gap.
 
 The stop screen summarises distinct nodes, how many were direct, the closest
 direct node, the deepest relayed node (named where known), and the number of
