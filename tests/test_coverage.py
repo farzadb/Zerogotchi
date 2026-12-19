@@ -1,14 +1,21 @@
-"""Offline tests for the Meshtastic mesh-coverage decoder and metrics.
+"""Offline tests for the Meshtastic mesh-coverage decoder, metrics and track.
 
-Coverage never decrypts: it classifies each node by how many hops its packets
-travelled (0 = heard directly). These exercise that classification, the
-header-only decode it relies on, and a survey save/load round-trip, with no
-radio.
+Coverage classifies each node by how many hops its packets travelled (0 = heard
+directly), decrypting only default-channel NodeInfo for names. These exercise
+that classification, the header-only decode, name learning, a survey save/load
+round-trip, and the GPS track log (throttling, segments, GPX output, and the
+capture loop against a fake radio and clock), with no radio.
 """
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+from xml.etree import ElementTree
 import struct
+import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 import coverage
 import rangetest
@@ -183,6 +190,150 @@ class SurveyRoundTrip(unittest.TestCase):
         self.assertEqual(survey.status.nodes, 2)
         self.assertEqual(survey.status.direct, 1)  # only !aa was heard at 0 hops
         self.assertEqual(len(survey.records), 2)
+        self.assertEqual(survey.track_points, 0)   # no track given, no .gpx written
+
+
+def fix(received_at, latitude=51.0, longitude=-114.0):
+    return SimpleNamespace(latitude=latitude, longitude=longitude, altitude=1040.0,
+                           accuracy=5.0, received_at=received_at)
+
+
+class TrackLog(unittest.TestCase):
+    def test_points_are_throttled_to_the_interval(self):
+        track = coverage.Track(interval=5)
+        for now in (0, 1, 4.9, 5, 9.9, 10):
+            track.add(fix(now), now)
+        self.assertEqual(track.points, 3)          # at 0, 5 and 10
+        self.assertEqual(len(track.segments), 1)
+
+    def test_no_fix_logs_nothing(self):
+        track = coverage.Track()
+        self.assertFalse(track.add(None, 0))
+        self.assertEqual(track.points, 0)
+
+    def test_a_stale_repeated_fix_is_not_logged_twice(self):
+        track = coverage.Track(interval=5)
+        same = fix(received_at=100)
+        self.assertTrue(track.add(same, 0))
+        self.assertFalse(track.add(same, 6))
+
+    def test_a_long_dropout_starts_a_new_segment(self):
+        track = coverage.Track(interval=5, gap=30)
+        for now in (0, 5, 10, 50, 55):            # nothing between 10 and 50
+            track.add(fix(now), now)
+        self.assertEqual([len(segment) for segment in track.segments], [3, 2])
+
+    def test_pause_starts_a_new_segment(self):
+        track = coverage.Track(interval=5, gap=30)
+        track.add(fix(0), 0)
+        track.pause()                              # e.g. entered a Private Zone
+        track.add(fix(6), 6)
+        self.assertEqual([len(segment) for segment in track.segments], [1, 1])
+
+    def test_point_limit_bounds_memory(self):
+        track = coverage.Track(interval=1, limit=2)
+        for now in range(5):
+            track.add(fix(now), now)
+        self.assertEqual(track.points, 2)
+
+    def test_point_carries_position_and_utc_time(self):
+        track = coverage.Track()
+        track.add(fix(0, 51.5, -114.25), 0, when=datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc))
+        point = track.segments[0][0]
+        self.assertEqual((point["latitude"], point["longitude"]), (51.5, -114.25))
+        self.assertEqual(point["time"], "2026-01-02T03:04:05Z")
+
+
+class Gpx(unittest.TestCase):
+    NS = {"gpx": "http://www.topografix.com/GPX/1/1"}
+
+    def test_gpx_has_one_trkseg_per_segment(self):
+        segments = [
+            [{"time": "2026-01-01T00:00:00Z", "latitude": 51.0, "longitude": -114.0, "altitude": 1040.0},
+             {"time": "2026-01-01T00:00:05Z", "latitude": 51.0001, "longitude": -114.0001, "altitude": 1041.5}],
+            [],                                    # empty segments are skipped
+            [{"time": "2026-01-01T00:01:00Z", "latitude": 51.001, "longitude": -114.001, "altitude": 1039.0}],
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "track.gpx"
+            coverage.write_gpx(path, segments, "Mesh Coverage test")
+            root = ElementTree.parse(path).getroot()
+        trksegs = root.findall("gpx:trk/gpx:trkseg", self.NS)
+        self.assertEqual([len(seg.findall("gpx:trkpt", self.NS)) for seg in trksegs], [2, 1])
+        first = trksegs[0].find("gpx:trkpt", self.NS)
+        self.assertEqual((float(first.get("lat")), float(first.get("lon"))), (51.0, -114.0))
+        self.assertEqual(first.find("gpx:time", self.NS).text, "2026-01-01T00:00:00Z")
+        self.assertEqual(root.find("gpx:trk/gpx:name", self.NS).text, "Mesh Coverage test")
+
+
+class FakeRadio:
+    def __init__(self):
+        self.standbys = 0
+
+    def tune(self, profile):
+        pass
+
+    def standby(self):
+        self.standbys += 1
+
+    def packet(self):
+        return None                                # a silent mesh
+
+
+class FakeClock:
+    """Stands in for both time.monotonic and the cancel event: each wait()
+    advances the clock, and the run is cancelled once ``stop`` is reached."""
+
+    def __init__(self, stop):
+        self.now, self.stop = 0.0, stop
+
+    def monotonic(self):
+        return self.now
+
+    def wait(self, seconds):
+        self.now += seconds
+
+    def is_set(self):
+        return self.now >= self.stop
+
+
+class RunLogsTrack(unittest.TestCase):
+    def run_survey(self, stop, private=lambda now: False):
+        clock = FakeClock(stop)
+        radio = FakeRadio()
+
+        @contextmanager
+        def open_receiver():
+            yield radio
+
+        lora = SimpleNamespace(Profile=lambda *args: args, open_receiver=open_receiver)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(sys.modules, {"lora": lora}), \
+                mock.patch.object(coverage.wifi, "DATA", Path(tmp)), \
+                mock.patch.object(coverage.time, "monotonic", clock.monotonic), \
+                mock.patch.object(coverage.survey_privacy, "zones", lambda: ["zone"]), \
+                mock.patch.object(coverage.survey_privacy, "private",
+                                  lambda point, zones: private(clock.now)):
+            survey = coverage.run("SF11 BW250", 11, 250, 5, 906.875,
+                                  lambda: fix(clock.now), clock, lambda status: None)
+            saved = coverage.saved_surveys()
+            loaded = coverage.load_survey(saved[0]) if saved else None
+            gpx = saved[0].with_suffix(".gpx").read_text(encoding="utf-8") if saved else ""
+        return survey, loaded, gpx, radio
+
+    def test_track_is_logged_with_no_packets_heard(self):
+        survey, loaded, gpx, _ = self.run_survey(stop=21)
+        self.assertEqual(survey.records, ())
+        self.assertEqual(survey.track_points, 5)   # about every 5 s over 21 s
+        self.assertIsNotNone(loaded)               # saved despite no packets
+        self.assertEqual(loaded.track_points, 5)
+        self.assertEqual(gpx.count("<trkseg>"), 1)
+
+    def test_private_zone_pauses_and_splits_the_track(self):
+        survey, _, gpx, radio = self.run_survey(stop=19, private=lambda now: 7 <= now < 12)
+        self.assertEqual(survey.track_points, 4)   # 0, 5 | 12, 17: none inside the zone
+        self.assertEqual(gpx.count("<trkseg>"), 2)
+        self.assertEqual(radio.standbys, 1)
 
 
 if __name__ == "__main__":

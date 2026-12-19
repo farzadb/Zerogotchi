@@ -1108,9 +1108,11 @@ class App:
             if relayed:
                 far = max(relayed, key=lambda node: node["min_hops"])
                 lines.append(f"Deepest: {who(far)} · {far['min_hops']} hops")
-            message = "\n".join(lines)
         else:
-            message = "No Meshtastic packets heard on this radio."
+            lines = ["No Meshtastic packets heard on this radio."]
+        if survey.track_points:
+            lines.append(f"GPS track: {survey.track_points} points")
+        message = "\n".join(lines)
         options = (("Back to saved surveys", back) if back else ("Exit to main menu", self.home),)
         self.screen("Saved coverage survey" if back else "Mesh Coverage stopped", message, options,
                     back=back or self.home)

@@ -13,6 +13,10 @@ the public default channel (PSK "AQ==") is also decrypted just far enough to
 read the NodeInfo a node broadcasts about itself, so default-channel nodes are
 labelled with their name once heard; every other channel stays by number. The
 radio is never keyed for transmit; this only listens.
+
+Alongside the packets, the receiver's own position is sampled every few seconds
+whether or not anything is heard, and saved as a GPX track of the walk or drive,
+so a survey also shows where the mesh was silent.
 """
 from __future__ import annotations
 
@@ -22,6 +26,7 @@ import csv
 import json
 import os
 import tempfile
+import time
 
 import rangetest
 import survey_privacy
@@ -29,6 +34,9 @@ import wifi
 
 
 MAX_RECORDS = 20_000            # Bound memory on a long drive.
+TRACK_INTERVAL = 5.0            # Seconds between GPS track points.
+TRACK_GAP = 30.0                # Longer without a point starts a new track segment.
+MAX_TRACK_POINTS = 20_000       # About 28 hours at one point every 5 seconds.
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,50 @@ class Status:
 class Survey:
     status: Status
     records: tuple
+    track_points: int = 0
+
+
+class Track:
+    """The receiver's own path: one GPS point every ``interval`` seconds,
+    independent of packets.
+
+    Points are grouped into segments. A new segment starts after a gap with no
+    fix longer than ``gap`` seconds, or after ``pause()`` (a Private Zone), so a
+    map never draws a straight line across a dropout or through a private area.
+    """
+
+    def __init__(self, interval=TRACK_INTERVAL, gap=TRACK_GAP, limit=MAX_TRACK_POINTS):
+        self.interval, self.gap, self.limit = interval, gap, limit
+        self.segments = []
+        self.points = 0
+        self.last = None            # Monotonic time of the last point.
+        self.last_fix = None        # received_at of the fix behind it.
+        self.broken = True          # The next point opens a new segment.
+
+    def add(self, fix, now, when=None):
+        """Log ``fix`` if a point is due; return whether one was logged."""
+        if fix is None or self.points >= self.limit:
+            return False
+        if self.last is not None and now - self.last < self.interval:
+            return False
+        if fix.received_at == self.last_fix:
+            return False            # Same fix as last time: nothing new to log.
+        if self.broken or now - self.last > self.gap:
+            self.segments.append([])
+            self.broken = False
+        when = when or datetime.now(timezone.utc)
+        self.segments[-1].append({
+            "time": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "latitude": fix.latitude, "longitude": fix.longitude,
+            "altitude": fix.altitude, "accuracy": fix.accuracy,
+        })
+        self.points += 1
+        self.last, self.last_fix = now, fix.received_at
+        return True
+
+    def pause(self):
+        """End the current segment; the next point starts a fresh one."""
+        self.broken = True
 
 
 def hops_used(hop_start, hop_limit):
@@ -115,7 +167,9 @@ def summarize(records):
         not node["direct"], node["min_hops"], -(node.get("rssi_best") or -999)))
 
 
-def save_survey(records):
+def save_survey(records, segments=()):
+    """Save the packets as JSON and CSV, plus the GPS track as GPX when there
+    is one. All three share a name, so they sort and open together."""
     folder = wifi.DATA / "coverage"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     stamp = f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
@@ -132,35 +186,77 @@ def save_survey(records):
         if os.path.exists(temporary):
             os.unlink(temporary)
     write_csv(final.with_suffix(".csv"), records)
+    if any(segments):
+        write_gpx(final.with_suffix(".gpx"), segments, f"Mesh Coverage {stamp}")
     return final
 
 
-def write_csv(path, records):
-    columns = ["time", "sender", "name", "short", "hops", "direct", "rssi", "snr",
-               "hop_limit", "hop_start", "latitude", "longitude", "accuracy"]
+def _write_atomically(path, write):
+    """Write ``path`` through a temporary file so a crash never leaves half a file."""
     handle = tempfile.NamedTemporaryFile(mode="w", prefix=".cov-", dir=path.parent,
                                          delete=False, encoding="utf-8", newline="")
     temporary = handle.name
     try:
         with handle:
-            writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
-            writer.writeheader()
-            for row in records:
-                receiver = row.get("receiver") or [None, None, None]
-                used = hops_used(row.get("hop_start"), row.get("hop_limit"))
-                writer.writerow({
-                    "time": row.get("time", ""), "sender": row.get("sender", ""),
-                    "name": row.get("name", ""), "short": row.get("short", ""),
-                    "hops": used, "direct": int(used == 0),
-                    "rssi": row.get("rssi", ""), "snr": row.get("snr", ""),
-                    "hop_limit": row.get("hop_limit", ""), "hop_start": row.get("hop_start", ""),
-                    "latitude": receiver[0], "longitude": receiver[1], "accuracy": receiver[2],
-                })
+            write(handle)
             handle.flush()
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def write_csv(path, records):
+    columns = ["time", "sender", "name", "short", "hops", "direct", "rssi", "snr",
+               "hop_limit", "hop_start", "latitude", "longitude", "accuracy"]
+
+    def write(handle):
+        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        for row in records:
+            receiver = row.get("receiver") or [None, None, None]
+            used = hops_used(row.get("hop_start"), row.get("hop_limit"))
+            writer.writerow({
+                "time": row.get("time", ""), "sender": row.get("sender", ""),
+                "name": row.get("name", ""), "short": row.get("short", ""),
+                "hops": used, "direct": int(used == 0),
+                "rssi": row.get("rssi", ""), "snr": row.get("snr", ""),
+                "hop_limit": row.get("hop_limit", ""), "hop_start": row.get("hop_start", ""),
+                "latitude": receiver[0], "longitude": receiver[1], "accuracy": receiver[2],
+            })
+
+    _write_atomically(path, write)
+
+
+def write_gpx(path, segments, name):
+    """Write the track as GPX 1.1, one <trkseg> per unbroken stretch."""
+    def write(handle):
+        handle.write('<?xml version="1.0" encoding="UTF-8"?>\n'
+                     '<gpx version="1.1" creator="Zerogotchi" '
+                     'xmlns="http://www.topografix.com/GPX/1/1">\n'
+                     f'  <trk>\n    <name>{name}</name>\n')
+        for segment in segments:
+            if not segment:
+                continue
+            handle.write("    <trkseg>\n")
+            for point in segment:
+                handle.write(f'      <trkpt lat="{point["latitude"]:.7f}" lon="{point["longitude"]:.7f}">'
+                             f'<ele>{point["altitude"]:.1f}</ele><time>{point["time"]}</time></trkpt>\n')
+            handle.write("    </trkseg>\n")
+        handle.write("  </trk>\n</gpx>\n")
+
+    _write_atomically(path, write)
+
+
+def track_points(path):
+    """Points in the GPX track saved beside a survey; 0 if it has none."""
+    gpx = path.with_suffix(".gpx")
+    try:
+        if gpx.is_symlink() or not gpx.is_file():
+            return 0
+        return gpx.read_text(encoding="utf-8").count("<trkpt ")
+    except (OSError, ValueError):
+        return 0
 
 
 def saved_surveys():
@@ -184,7 +280,7 @@ def load_survey(path):
     direct = {row["sender"] for row in records
               if hops_used(row.get("hop_start"), row.get("hop_limit")) == 0}
     return Survey(Status("Saved", packets=len(records), nodes=len(nodes),
-                         direct=len(direct)), tuple(records))
+                         direct=len(direct)), tuple(records), track_points(path))
 
 
 def run(label, spreading, bandwidth, coding, frequency, position, cancel, report):
@@ -199,6 +295,7 @@ def run(label, spreading, bandwidth, coding, frequency, position, cancel, report
     key = rangetest.expand_key(rangetest.DEFAULT_PSK)
     names = {}
     records = []
+    track = Track()
     nodes = set()
     direct = set()
     dropped = 0
@@ -215,9 +312,11 @@ def run(label, spreading, bandwidth, coding, frequency, position, cancel, report
                 if listening:
                     radio.standby()
                     listening = False
+                track.pause()       # No points in, or lines through, a zone.
                 report(status("Private" if fix else "Locating"))
                 cancel.wait(0.5)
                 continue
+            track.add(fix, time.monotonic())
             if not listening:
                 radio.tune(profile)
                 listening = True
@@ -250,6 +349,8 @@ def run(label, spreading, bandwidth, coding, frequency, position, cancel, report
             cancel.wait(0.045)
     attach_names(records, names)  # back-fill nodes named only after being heard
     saved = tuple(records)
-    if saved:
-        save_survey(saved)
-    return Survey(status("Stopped"), saved)
+    # A track with no packets is still worth keeping: it maps where the mesh
+    # was silent.
+    if saved or track.points:
+        save_survey(saved, track.segments)
+    return Survey(status("Stopped"), saved, track.points)

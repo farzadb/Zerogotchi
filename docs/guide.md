@@ -180,10 +180,21 @@ SNR, and the GPS position where it arrived, under
 `~/.local/share/zerogotchi/coverage/` as a JSON survey and a matching `.csv`
 (with `name`/`short`, a `direct` column, and per-packet coordinates) for mapping
 tools. A node first heard before it broadcast its name is back-filled once the
-name arrives, so every sighting of it carries the label. The stop screen
-summarises distinct nodes, how many were direct, the closest direct node, and
-the deepest relayed node (named where known). Reopen a survey under
-**Mesh Coverage → Saved surveys**. Private Zones pause logging.
+name arrives, so every sighting of it carries the label.
+
+Mesh Coverage also records your own path: every 5 seconds, whether or not a
+packet arrives, it logs the GPS position as a track and saves it beside the
+survey as a `.gpx` file with the same name. Open it in any mapping tool (Google
+Earth, OsmAnd, gpx.studio, QGIS) to see the whole walk or drive, including the
+stretches where nothing was heard; a survey is saved even if no packets were
+heard at all. The track starts a new segment after a GPS dropout of more than
+30 seconds, so maps do not draw a straight line across the gap.
+
+The stop screen summarises distinct nodes, how many were direct, the closest
+direct node, the deepest relayed node (named where known), and the number of
+GPS track points. Reopen a survey under **Mesh Coverage → Saved surveys**.
+Private Zones pause logging: no packets or track points are recorded inside a
+zone, and the track resumes as a new segment on leaving it.
 
 ## Sub-Ghz Monitor
 
@@ -524,7 +535,7 @@ Brightness is restored when the app exits.
 | WiGLE surveys | `~/.local/share/zerogotchi/wigle/` |
 | Mesh surveys | `~/.local/share/zerogotchi/mesh/` |
 | Range-test surveys (JSON and CSV) | `~/.local/share/zerogotchi/rangetest/` |
-| Coverage surveys (JSON and CSV) | `~/.local/share/zerogotchi/coverage/` |
+| Coverage surveys (JSON and CSV) and GPS tracks (GPX) | `~/.local/share/zerogotchi/coverage/` |
 | Latest Auto session log | `~/.local/share/zerogotchi/auto-session.log` |
 | Settings and owner-only credentials | `~/.config/zerogotchi/` |
 

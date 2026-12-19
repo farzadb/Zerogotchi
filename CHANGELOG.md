@@ -21,7 +21,11 @@ version heading when publishing a release.
   `AQ==`) are labelled with the name they broadcast about themselves -- read from
   their NodeInfo and verified against the sender, with earlier sightings
   back-filled once the name is heard; nodes on other channels stay by number.
-  Verified on-device against a live Meshtastic mesh.
+  Verified on-device against a live Meshtastic mesh. Also records a GPS track
+  every 5 seconds, whether or not packets arrive, saved beside each survey as a
+  `.gpx` file for mapping the whole walk or drive; GPS dropouts and Private Zones
+  split the track into segments, and a survey is kept even if nothing was heard.
+  The track was tested offline only.
 
 - Add receive-only **Meshtastic Range Test** for the Cap LoRa-1262: a passive
   coverage and range-testing mode alongside Meshmapping. Set the sender's exact
