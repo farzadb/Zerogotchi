@@ -21,6 +21,7 @@ version heading when publishing a release.
   `AQ==`) are labelled with the name they broadcast about themselves -- read from
   their NodeInfo and verified against the sender, with earlier sightings
   back-filled once the name is heard; nodes on other channels stay by number.
+  Verified on-device against a live Meshtastic mesh.
 
 - Add receive-only **Meshtastic Range Test** for the Cap LoRa-1262: a passive
   coverage and range-testing mode alongside Meshmapping. Set the sender's exact

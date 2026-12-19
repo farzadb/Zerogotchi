@@ -4,7 +4,7 @@
 
 [Auto WiFi Attack](#auto-wifi-attack) · [Manual WiFi Attack](#manual-wifi-attack) · [Saved captures](#saved-captures) ·
 [Upload queue](#upload-queue) · [Diagnostics](#diagnostics) ·
-[Sub-Ghz](#sub-ghz-monitor) · [Wardriving](#wardriving) · [Meshmapping](#meshmapping) · [Range Test](#range-test) · [Settings](#settings-and-dashboard) ·
+[Sub-Ghz](#sub-ghz-monitor) · [Wardriving](#wardriving) · [Meshmapping](#meshmapping) · [Range Test](#range-test) · [Mesh Coverage](#mesh-coverage) · [Settings](#settings-and-dashboard) ·
 [OnlineHashCrack](#onlinehashcrack) · [Private Zones](#private-zones) · [Survey uploads](#survey-uploads)
 
 Use **F/X** or the arrow keys to move, **Enter** to select, and **Esc** to go

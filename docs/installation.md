@@ -42,7 +42,7 @@ sudo apt install ./zerogotchi_all.deb
 | Scan for networks | Built-in Wi-Fi (`wlan0`) or a compatible managed Wi-Fi adapter |
 | Wardriving | Built-in Wi-Fi and Bluetooth LE. Change the Wi-Fi interface under **Settings → Wardriving Adapter**. |
 | Sub-Ghz Monitor / OOK recordings | CC1101 hat, selected under **Sub-Ghz → Hat**. Complete the [per-hat kernel SPI setup](guide.md#kernel-spi-setup) and restart before use. [Supported profiles](guide.md#cc1101-hat-profiles). |
-| Meshmapping | Cap LoRa-1262 (SX1262 radio and built-in GNSS). Attach the supplied antenna. |
+| Meshmapping, Meshtastic Range Test, and Mesh Coverage | Cap LoRa-1262 (SX1262 radio and built-in GNSS). Attach the supplied antenna. |
 | Passive capture, Active Capture, and Auto | A disconnected USB Wi-Fi adapter with monitor mode. Active Capture and Auto deauth also require injection. |
 
 Use `/usr/sbin/iw dev` to identify interface names. In **Settings → WiFi Adapter**,
