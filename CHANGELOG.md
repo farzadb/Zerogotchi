@@ -26,7 +26,10 @@ version heading when publishing a release.
   default 5), whether or not packets arrive, saved beside each survey as a
   `.gpx` file for mapping the whole walk or drive; GPS dropouts and Private Zones
   split the track into segments, and a survey is kept even if nothing was heard.
-  The track was tested offline only.
+  The track was tested offline only. Each packet also records its packet id and
+  the header's relay byte (the last byte of the id of the node that transmitted
+  the copy heard; Meshtastic 2.6 and later), saved as `id` and `relay` columns,
+  so relayed traffic shows which nearby node passed it on. Tested offline only.
 
 - Add receive-only **Meshtastic Range Test** for the Cap LoRa-1262: a passive
   coverage and range-testing mode alongside Meshmapping. Set the sender's exact

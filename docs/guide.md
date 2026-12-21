@@ -182,6 +182,13 @@ SNR, and the GPS position where it arrived, under
 tools. A node first heard before it broadcast its name is back-filled once the
 name arrives, so every sighting of it carries the label.
 
+Each packet also keeps its packet id (`id`) and the header's relay byte
+(`relay`): the last byte of the id of the node whose transmission was heard,
+so a relayed packet shows which nearby node passed it on. The CSV writes it as
+two hex digits (`f3`) and leaves it blank when the transmitting node runs
+firmware older than Meshtastic 2.6, which doesn't fill it in (0 in the JSON).
+One byte can match more than one node, so compare it with the nodes you know.
+
 Mesh Coverage also records your own path: at a set interval, whether or not a
 packet arrives, it logs the GPS position as a track and saves it beside the
 survey as a `.gpx` file with the same name. Open it in any mapping tool (Google

@@ -17,6 +17,12 @@ radio is never keyed for transmit; this only listens.
 Alongside the packets, the receiver's own position is sampled every few seconds
 whether or not anything is heard, and saved as a GPX track of the walk or drive,
 so a survey also shows where the mesh was silent.
+
+Every frame is logged, rebroadcasts included, so one packet can appear several
+times. Each record keeps the packet id, which its rebroadcasts share, and the
+header's relay byte: the last byte of the id of the node that transmitted the
+copy heard. Meshtastic 2.6 and later fill it in; 0 means not set. It tells which
+node a relayed packet came from, so a survey shows where each relay is heard.
 """
 from __future__ import annotations
 
@@ -38,6 +44,7 @@ TRACK_INTERVAL = 5              # Default seconds between GPS track points.
 TRACK_INTERVALS = (1, 2, 5, 10, 15, 30, 60)    # Choices offered in the menu.
 TRACK_GAP = 30.0                # A longer dropout (or 3 intervals) starts a new segment.
 MAX_TRACK_POINTS = 20_000       # About 28 hours at 5 s; 5.5 hours at 1 s.
+RELAY_BYTE = 15                 # Header byte: last byte of the transmitting node's id.
 
 
 def track_interval(setting):
@@ -221,9 +228,15 @@ def _write_atomically(path, write):
             os.unlink(temporary)
 
 
+def relay_hex(value):
+    """The relay byte as two hex digits, or "" when it is missing or not set."""
+    return f"{value:02x}" if isinstance(value, int) and 0 < value < 256 else ""
+
+
 def write_csv(path, records):
     columns = ["time", "sender", "name", "short", "hops", "direct", "rssi", "snr",
-               "hop_limit", "hop_start", "latitude", "longitude", "accuracy"]
+               "hop_limit", "hop_start", "latitude", "longitude", "accuracy",
+               "id", "relay"]
 
     def write(handle):
         writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
@@ -238,6 +251,7 @@ def write_csv(path, records):
                 "rssi": row.get("rssi", ""), "snr": row.get("snr", ""),
                 "hop_limit": row.get("hop_limit", ""), "hop_start": row.get("hop_start", ""),
                 "latitude": receiver[0], "longitude": receiver[1], "accuracy": receiver[2],
+                "id": row.get("id", ""), "relay": relay_hex(row.get("relay")),
             })
 
     _write_atomically(path, write)
@@ -358,6 +372,9 @@ def run(label, spreading, bandwidth, coding, frequency, position, cancel, report
                             "hop_limit": packet.hop_limit, "hop_start": packet.hop_start,
                             "rssi": rssi, "snr": snr,
                             "receiver": [fix.latitude, fix.longitude, fix.accuracy] if fix else None,
+                            # decode() only returns a Packet for a full header,
+                            # so the relay byte is there.
+                            "id": packet.packet_id, "relay": frame[RELAY_BYTE],
                         })
                     else:
                         dropped += 1

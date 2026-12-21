@@ -3,8 +3,9 @@
 Coverage classifies each node by how many hops its packets travelled (0 = heard
 directly), decrypting only default-channel NodeInfo for names. These exercise
 that classification, the header-only decode, name learning, a survey save/load
-round-trip, and the GPS track log (throttling, segments, GPX output, and the
-capture loop against a fake radio and clock), with no radio.
+round-trip, the packet id and relay byte, and the GPS track log (throttling,
+segments, GPX output, and the capture loop against a fake radio and clock),
+with no radio.
 """
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 from xml.etree import ElementTree
+import csv
 import struct
 import sys
 import tempfile
@@ -21,11 +23,12 @@ import coverage
 import rangetest
 
 
-def build_frame(node_num, packet_id, hop_limit, hop_start):
+def build_frame(node_num, packet_id, hop_limit, hop_start, relay=0):
     # Cleartext header + arbitrary ciphertext; coverage reads only the header.
+    # The last header byte is the relay byte (0 = not set).
     flags = (hop_limit & 0x07) | ((hop_start & 0x07) << 5)
     header = struct.pack("<III", 0xFFFFFFFF, node_num, packet_id)
-    header += bytes([flags, 0, 0, 0])
+    header += bytes([flags, 0, 0, relay])
     return header + b"\x00" * 8
 
 
@@ -193,6 +196,35 @@ class SurveyRoundTrip(unittest.TestCase):
         self.assertEqual(survey.track_points, 0)   # no track given, no .gpx written
 
 
+class RelayByte(unittest.TestCase):
+    def test_relay_is_two_hex_digits(self):
+        self.assertEqual(coverage.relay_hex(0xF3), "f3")
+        self.assertEqual(coverage.relay_hex(0x05), "05")
+
+    def test_unset_or_missing_relay_is_blank(self):
+        # 0 is what firmware before Meshtastic 2.6 sends; older surveys have none.
+        for value in (0, None, 256, -1, "f3"):
+            self.assertEqual(coverage.relay_hex(value), "")
+
+    def test_csv_carries_id_and_relay(self):
+        records = (
+            {"time": "2026-01-01 00:00:00", "sender": "!aa", "hop_limit": 3,
+             "hop_start": 3, "rssi": -40, "snr": 6.0, "receiver": None,
+             "id": 4660, "relay": 0xF3},
+            # A record from a survey saved before id and relay were logged.
+            {"time": "2026-01-01 00:00:01", "sender": "!bb", "hop_limit": 1,
+             "hop_start": 3, "rssi": -80, "snr": -1.0, "receiver": None},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "survey.csv"
+            coverage.write_csv(path, records)
+            with path.open(newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+        self.assertEqual(list(rows[0])[-2:], ["id", "relay"])
+        self.assertEqual((rows[0]["id"], rows[0]["relay"]), ("4660", "f3"))
+        self.assertEqual((rows[1]["id"], rows[1]["relay"]), ("", ""))
+
+
 def fix(received_at, latitude=51.0, longitude=-114.0):
     return SimpleNamespace(latitude=latitude, longitude=longitude, altitude=1040.0,
                            accuracy=5.0, received_at=received_at)
@@ -290,8 +322,9 @@ class Gpx(unittest.TestCase):
 
 
 class FakeRadio:
-    def __init__(self):
+    def __init__(self, frames=()):
         self.standbys = 0
+        self.frames = list(frames)
 
     def tune(self, profile):
         pass
@@ -300,6 +333,8 @@ class FakeRadio:
         self.standbys += 1
 
     def packet(self):
+        if self.frames:                            # (frame, rssi, snr)
+            return self.frames.pop(0), -110.0, -12.25
         return None                                # a silent mesh
 
 
@@ -321,9 +356,9 @@ class FakeClock:
 
 
 class RunLogsTrack(unittest.TestCase):
-    def run_survey(self, stop, private=lambda now: False, **options):
+    def run_survey(self, stop, private=lambda now: False, frames=(), **options):
         clock = FakeClock(stop)
-        radio = FakeRadio()
+        radio = FakeRadio(frames)
 
         @contextmanager
         def open_receiver():
@@ -362,6 +397,19 @@ class RunLogsTrack(unittest.TestCase):
         self.assertEqual(survey.track_points, 4)   # 0, 5 | 12, 17: none inside the zone
         self.assertEqual(gpx.count("<trkseg>"), 2)
         self.assertEqual(radio.standbys, 1)
+
+    def test_packets_keep_their_id_and_relay_byte(self):
+        frames = [
+            build_frame(0xA1B2C3D4, 0x1234, hop_limit=3, hop_start=3, relay=0xD4),
+            build_frame(0x11223344, 0x5678, hop_limit=1, hop_start=4, relay=0x9C),
+            build_frame(0x55667788, 0x9ABC, hop_limit=2, hop_start=3),  # relay not set
+        ]
+        survey, loaded, _, _ = self.run_survey(stop=1, frames=frames)
+        logged = [(row["sender"], row["id"], row["relay"]) for row in survey.records]
+        self.assertEqual(logged, [("!a1b2c3d4", 0x1234, 0xD4),
+                                  ("!11223344", 0x5678, 0x9C),
+                                  ("!55667788", 0x9ABC, 0)])
+        self.assertEqual([row["relay"] for row in loaded.records], [0xD4, 0x9C, 0])
 
 
 if __name__ == "__main__":
